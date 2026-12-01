@@ -40,14 +40,15 @@ function renderBlind() {
         return;
     }
 
-    $('blind-kicker').textContent = d.phase === 'idle' ? 'En attente' : d.phase === 'theme' ? 'La question finale' : d.phase === 'done' ? 'Terminé' : `Chanson ${d.index + 1} / ${d.total}`;
+    const manche = d.tests > 1 ? `${d.name} · ` : '';
+    $('blind-kicker').textContent = manche + (d.phase === 'idle' ? 'En attente' : d.phase === 'theme' ? 'La question finale' : d.phase === 'done' ? 'Terminé' : `Chanson ${d.index + 1} / ${d.total}`);
     $('blind-score').textContent = `${d.myPoints || 0} pt${d.myPoints > 1 ? 's' : ''}`;
 
     if (d.phase === 'idle') {
         box.innerHTML = `
             <div class="blind-wait">
                 <div class="blind-pulse" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
-                <h2 class="subhead">Le blind test n'a pas <em>commencé</em></h2>
+                <h2 class="subhead">${d.tests > 1 ? escapeHtml(d.name) : 'Le blind test'} n'a pas <em>commencé</em></h2>
                 <p class="hint">Garde cet écran ouvert : dès que la première chanson démarre, les propositions s'affichent ici toutes seules.</p>
                 <ul class="rules">
                     <li><span>Par bonne réponse</span><strong>1 pt</strong></li>
@@ -127,8 +128,8 @@ function renderBlind() {
 async function refreshBlind({ force = false } = {}) {
     const d = await api('/api/blind');
     // On ne redessine que si quelque chose a changé (sinon on effacerait une saisie en cours)
-    const key = JSON.stringify([d.phase, d.index, d.myAnswer, d.theme?.myGuess, d.ranking?.length, d.myPoints]);
-    const phaseKey = `${d.phase}:${d.index}`;
+    const key = JSON.stringify([d.test, d.phase, d.index, d.myAnswer, d.theme?.myGuess, d.ranking?.length, d.myPoints]);
+    const phaseKey = `${d.test}:${d.phase}:${d.index}`;
     const phaseChanged = phaseKey !== Blind.lastPhaseKey;
     Blind.data = d;
     if (force || key !== Blind.key) {
@@ -150,7 +151,8 @@ function updateBlindBanner(state) {
     if (!banner) return;
     const live = state && (state.phase === 'open' || state.phase === 'revealed' || state.phase === 'theme');
     banner.hidden = !live || App.current === 'blind' || App.current === 'admin';
-    if (live) $('blind-banner-text').textContent = state.phase === 'theme' ? 'Blind test : la question finale' : `Blind test en cours · chanson ${state.index + 1}/${state.total}`;
+    const label = state && state.tests > 1 ? state.name : 'Blind test';
+    if (live) $('blind-banner-text').textContent = state.phase === 'theme' ? `${label} : la question finale` : `${label} en cours · chanson ${state.index + 1}/${state.total}`;
 }
 
 function loadBlind() {
@@ -187,7 +189,7 @@ document.addEventListener('app:ready', () => {
         const answer = $('blind-theme-input').value.trim();
         if (!answer) return toast('Écris ta réponse.', 'error');
         try {
-            await api('/api/blind/answer', { method: 'POST', body: { questionId: 'theme', answer } });
+            await api('/api/blind/answer', { method: 'POST', body: { questionId: Blind.data.theme.id || 'theme', answer } });
             toast('Réponse enregistrée', 'success');
         } catch (err) { toast(err.message, 'error'); }
         refreshBlind({ force: true }).catch(() => {});
@@ -200,7 +202,7 @@ document.addEventListener('app:ready', () => {
         tick++;
         const typing = document.activeElement && document.activeElement.id === 'blind-theme-input';
         if (App.current === 'blind') { if (!typing) refreshBlind().catch(() => {}); }
-        else if (tick % 4 === 0) api('/api/blind').then(d => { Blind.data = d; Blind.lastPhaseKey = `${d.phase}:${d.index}`; updateBlindBanner(d); }).catch(() => {});
+        else if (tick % 4 === 0) api('/api/blind').then(d => { Blind.data = d; Blind.lastPhaseKey = `${d.test}:${d.phase}:${d.index}`; updateBlindBanner(d); }).catch(() => {});
     }, 2500);
-    if (!isPreview()) api('/api/blind').then(d => { Blind.data = d; Blind.lastPhaseKey = `${d.phase}:${d.index}`; updateBlindBanner(d); }).catch(() => {});
+    if (!isPreview()) api('/api/blind').then(d => { Blind.data = d; Blind.lastPhaseKey = `${d.test}:${d.phase}:${d.index}`; updateBlindBanner(d); }).catch(() => {});
 });

@@ -409,7 +409,7 @@ async function loadEdition() {
     document.querySelectorAll('.edition-year').forEach(el => { el.textContent = e.year; });
     const semi = Number(e.semiFinalists) || 15;
     document.querySelectorAll('.semi-n').forEach(el => { el.textContent = semi; });
-    document.querySelectorAll('.rules-max').forEach(el => { el.textContent = semi * 5 + 280; });
+    document.querySelectorAll('.rules-max').forEach(el => { el.textContent = semi * 5 + 295; });
     document.querySelectorAll('.quiz-count').forEach(el => { el.textContent = e.quizCount; });
     document.querySelectorAll('.culture-g-label').forEach(el => { el.textContent = e.cultureGLabel; });
     if (e.electionDate) {

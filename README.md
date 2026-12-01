@@ -101,7 +101,10 @@ Chacun joue pour soi : il n'y a pas d'équipes (le code les gère encore, il suf
 Rubrique **Miss Karaoké** (`public/karaoke.js`). L'admin y dispose d'une télécommande : il choisit la formule (solo ou duel), le ou les chanteurs (dans la liste des joueurs sur place, ou un prénom tapé pour un invité sans compte), puis ouvre les votes. Chaque personne présente vote sur son téléphone — une note de 1 à 10 en solo, son préféré en duel — sans pouvoir voter pour elle-même ; le vote reste secret et modifiable jusqu'à la clôture. L'admin clôture, le résultat s'affiche partout.
 Chaque passage donne une note sur 10 à chaque chanteur (moyenne des votes en solo, 10 × part des voix en duel). Chacun est classé sur sa meilleure note ; les trois premiers gagnent 15, 10 et 5 points au classement général. Tables `karaoke_rounds` et `karaoke_votes`. L'ancienne version par analyse de la voix a été retirée (jugée trop compliquée et peu fiable sur de vraies prises) ; les tables `duels` et `duel_refs` ne servent plus.
 
-#### Le blind test (en direct)
+#### Les blind tests (en direct)
+Il peut y en avoir plusieurs (`blindTests` dans le fichier d'édition ; deux en 2027 : 30 chansons où l'on parle de cheveux, puis 15 chanteurs et groupes à cheveux longs). Ils se jouent l'un après l'autre : entre deux manches, la télécommande permet de choisir lequel lancer. Chacun a son thème caché, son podium et ses 15/10/5 points ; `official_results.blind` garde `{ test, phase, index, done }`.
+
+#### Déroulement d'un blind test
 Onglet Admin → **Le blind test** : l'admin lance chaque chanson sur son enceinte, ouvre les réponses (les propositions s'affichent sur tous les téléphones), puis révèle. Après la dernière chanson, chacun tente de deviner le thème caché (réponse libre, bonus de points). Les 3 premiers gagnent 15, 10 et 5 points au classement général.
 Les chansons, propositions, repères et mots-clés acceptés pour le thème sont dans `blindTest` du fichier d'édition ; l'état est dans `official_results.blind`, les réponses dans la table `blind_answers`.
 

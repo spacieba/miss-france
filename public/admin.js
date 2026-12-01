@@ -274,16 +274,20 @@ async function renderAdminBlind(data) {
     const song = (x) => (x ? `<p class="blind-admin-song"><span class="serif">${escapeHtml(x.title)}</span><span>${escapeHtml(x.artist)} · ${BLIND_ASK_ADMIN[x.ask] || ''}</span><span class="small muted">Passage : ${escapeHtml(x.cue || '')}</span></p>` : '');
     const count = `<p class="kicker admin-blind-count">${d.answered} réponse${d.answered > 1 ? 's' : ''} sur ${d.players} joueur${d.players > 1 ? 's' : ''}</p>`;
     const btn = (action, label, cls = 'btn-blue') => `<button type="button" class="btn ${cls} btn-block btn-between" data-blind-act="${action}"><span>${label}</span>${ARROW}</button>`;
+    // Plusieurs blind tests : on choisit lequel jouer entre deux manches
+    const many = (d.tests || []).length > 1;
+    const picker = many && (d.phase === 'idle' || d.phase === 'done') ? `<div class="duel-modes" role="group" aria-label="Blind test">${d.tests.map((t, i) =>
+        `<button type="button" class="chip ${i === d.test ? 'active' : ''}" data-blind-act="select" data-blind-test="${i}">${escapeHtml(t.name)}${t.done ? ' ✓' : ''}</button>`).join('')}</div>` : '';
     let status, body;
     if (d.phase === 'idle') {
-        status = statusTag('Pas commencé', 'wait');
+        status = statusTag(many ? `${d.name} · pas commencé` : 'Pas commencé', 'wait');
         body = `<p class="hint">Lance la première chanson sur ton enceinte, puis ouvre les réponses : les propositions s'affichent sur tous les téléphones.</p>
             <p class="kicker">À lancer en premier</p>${song(d.next)}${btn('next', 'Ouvrir les réponses · chanson 1')}`;
     } else if (d.phase === 'open') {
-        status = statusTag(`Chanson ${d.index + 1}/${d.total} · réponses ouvertes`, 'wait');
+        status = statusTag(`${many ? `${d.name} · ` : ''}Chanson ${d.index + 1}/${d.total} · réponses ouvertes`, 'wait');
         body = `<p class="kicker">En cours</p>${song(d.current)}${count}${btn('reveal', 'Révéler la réponse')}`;
     } else if (d.phase === 'revealed') {
-        status = statusTag(`Chanson ${d.index + 1}/${d.total} · révélée`, 'ok');
+        status = statusTag(`${many ? `${d.name} · ` : ''}Chanson ${d.index + 1}/${d.total} · révélée`, 'ok');
         body = d.next
             ? `<p class="hint">Lance la chanson suivante sur ton enceinte, puis ouvre les réponses.</p><p class="kicker">À lancer maintenant</p>${song(d.next)}${btn('next', `Ouvrir les réponses · chanson ${d.index + 2}`)}`
             : `<p class="hint">Toutes les chansons sont passées. Dernière étape : chacun tente de deviner le thème caché (réponse attendue : « ${escapeHtml(d.theme.answer)} »).</p>${btn('next', 'Poser la question du thème')}`;
@@ -291,10 +295,13 @@ async function renderAdminBlind(data) {
         status = statusTag('Question finale : le thème', 'wait');
         body = `<p class="hint">« ${escapeHtml(d.theme.question)} » Réponse attendue : « ${escapeHtml(d.theme.answer)} ».</p>${count}${btn('reveal', 'Révéler le thème et le podium')}`;
     } else {
-        status = statusTag('Terminé · points attribués', 'ok');
-        body = '<p class="hint">Le podium est affiché sur les téléphones et les points sont ajoutés au classement général.</p>';
+        status = statusTag(many ? `${d.name} · terminé` : 'Terminé · points attribués', 'ok');
+        const nextTest = many ? d.tests.findIndex((t, i) => i !== d.test && !t.done) : -1;
+        body = '<p class="hint">Le podium est affiché sur les téléphones et les points sont ajoutés au classement général.</p>'
+            + (nextTest >= 0 ? `<button type="button" class="btn btn-blue btn-block btn-between" data-blind-act="select" data-blind-test="${nextTest}"><span>Passer au ${escapeHtml(d.tests[nextTest].name.toLowerCase())}</span>${ARROW}</button>` : '');
     }
-    const reset = d.phase === 'idle' ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-blind-act="reset" style="margin-top: 12px;">Recommencer le blind test à zéro</button>';
+    body = picker + body;
+    const reset = d.phase === 'idle' ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-blind-act="reset" style="margin-top: 12px;">Recommencer ce blind test à zéro</button>';
     boxes.forEach(box => {
         const inRubric = box.id === 'blind-remote';
         box.innerHTML = `${status}<h3>${inRubric ? 'La <em>télécommande</em>' : 'Le <em>blind test</em>'}</h3>${body}
@@ -309,10 +316,10 @@ document.addEventListener('app:ready', () => {
         const b = e.target.closest('[data-blind-remote] [data-blind-act]');
         if (!b || b.disabled) return;
         const action = b.dataset.blindAct;
-        if (action === 'reset' && !confirm('Recommencer le blind test à zéro ?\n\nToutes les réponses et les points du blind test seront effacés.')) return;
+        if (action === 'reset' && !confirm('Recommencer ce blind test à zéro ?\n\nSes réponses et ses points seront effacés. Les autres blind tests ne sont pas touchés.')) return;
         b.disabled = true;
         try {
-            await renderAdminBlind(await api('/api/admin/blind', { method: 'POST', body: { action } }));
+            await renderAdminBlind(await api('/api/admin/blind', { method: 'POST', body: { action, test: b.dataset.blindTest === undefined ? undefined : Number(b.dataset.blindTest) } }));
             // Dans la rubrique, l'écran des joueurs affiché juste en dessous suit tout de suite
             if (App.current === 'blind' && typeof refreshBlind === 'function') refreshBlind({ force: true }).catch(() => {});
         } catch (err) {
@@ -325,7 +332,7 @@ document.addEventListener('app:ready', () => {
         if (!App.user.isAdmin || (App.current !== 'admin' && App.current !== 'blind') || document.visibilityState !== 'visible' || !Admin.blind) return;
         if (Admin.blind.phase !== 'open' && Admin.blind.phase !== 'theme') return;
         api('/api/admin/blind').then(d => {
-            if (d.phase !== Admin.blind.phase || d.index !== Admin.blind.index) return renderAdminBlind(d);
+            if (d.phase !== Admin.blind.phase || d.index !== Admin.blind.index || d.test !== Admin.blind.test) return renderAdminBlind(d);
             Admin.blind = d;
             document.querySelectorAll('.admin-blind-count').forEach(el => { el.textContent = `${d.answered} réponse${d.answered > 1 ? 's' : ''} sur ${d.players} joueur${d.players > 1 ? 's' : ''}`; });
         }).catch(() => {});

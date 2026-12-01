@@ -280,6 +280,7 @@ const cultureGQuestions = {
 // ⚠️ Rien ici ne doit trahir le thème avant la fin : il n'est envoyé aux téléphones qu'au dévoilement final.
 // ============================================================
 const blindTest = {
+  name: 'Blind test n° 1',
   pointsPerSong: 1,
   themeBonus: 3,                       // points en plus pour qui devine le thème
   awards: [15, 10, 5],                 // points au classement général pour les 3 premiers
@@ -325,6 +326,42 @@ const blindTest = {
   ]
 };
 
+// ============================================================
+// SECOND BLIND TEST : des chanteurs et des groupes à cheveux longs.
+// Même fonctionnement que le premier. `themeId` distingue sa question finale de celle du premier.
+// `theme.match` : la réponse libre doit contenir un mot de CHAQUE groupe (ici : les cheveux, ET le fait qu'ils soient longs).
+// ============================================================
+const blindTest2 = {
+  name: 'Blind test n° 2',
+  pointsPerSong: 1,
+  themeBonus: 3,
+  awards: [15, 10, 5],
+  themeId: 'theme2',
+  theme: {
+    question: 'Quel était le point commun de tous ces chanteurs et groupes ?',
+    answer: 'Les cheveux longs',
+    explanation: 'Tous ont porté, au sommet de leur gloire, une chevelure qui descendait bien plus bas que les épaules.',
+    match: [['cheveu', 'chevelu', 'tifs', 'criniere', 'tignasse', 'coiff', 'capill', 'poil', 'dreadlock', 'dread'], ['long', 'chevelu', 'criniere', 'tignasse', 'dreadlock', 'dread']]
+  },
+  songs: [
+    { id: 'c01', title: 'The Final Countdown', artist: 'Europe', ask: 'artist', options: ['Scorpions', 'Europe', 'Van Halen', 'Toto'], correct: 1, cue: 'L\'intro au synthé suffit', link: 'Les crinières permanentées du hard rock suédois des années 80.' },
+    { id: 'c02', title: "Livin' on a Prayer", artist: 'Bon Jovi', ask: 'title', options: ['It\'s My Life', 'You Give Love a Bad Name', "Livin' on a Prayer", 'Always'], correct: 2, cue: 'Le refrain', link: 'Jon Bon Jovi et sa crinière de 1986.' },
+    { id: 'c03', title: "Sweet Child o' Mine", artist: "Guns N' Roses", ask: 'artist', options: ['Aerosmith', 'AC/DC', 'Metallica', "Guns N' Roses"], correct: 3, cue: 'L\'intro à la guitare suffit', link: 'Axl Rose sous son bandana, Slash caché derrière ses boucles.' },
+    { id: 'c04', title: 'Still Loving You', artist: 'Scorpions', ask: 'artist', options: ['Scorpions', 'Europe', 'Whitesnake', 'Foreigner'], correct: 0, cue: 'Le refrain', link: 'Les chevelures du hard rock allemand.' },
+    { id: 'c05', title: "I Don't Want to Miss a Thing", artist: 'Aerosmith', ask: 'artist', options: ['Bon Jovi', 'Bryan Adams', 'Aerosmith', 'Extreme'], correct: 2, cue: 'Le refrain', link: 'Steven Tyler, ses cheveux longs et ses foulards.' },
+    { id: 'c06', title: 'Stairway to Heaven', artist: 'Led Zeppelin', ask: 'artist', options: ['Pink Floyd', 'Deep Purple', 'The Doors', 'Led Zeppelin'], correct: 3, cue: 'L\'intro à la guitare', link: 'Robert Plant et ses boucles blondes.' },
+    { id: 'c07', title: 'Nothing Else Matters', artist: 'Metallica', ask: 'artist', options: ['Metallica', "Guns N' Roses", 'Iron Maiden', 'Nirvana'], correct: 0, cue: 'L\'intro à la guitare', link: 'Quatre chevelures de métalleux, version 1991.' },
+    { id: 'c08', title: 'Smells Like Teen Spirit', artist: 'Nirvana', ask: 'title', options: ['Come as You Are', 'Smells Like Teen Spirit', 'Lithium', 'Heart-Shaped Box'], correct: 1, cue: 'L\'intro suffit', link: 'Kurt Cobain et ses cheveux dans les yeux.' },
+    { id: 'c09', title: 'Could You Be Loved', artist: 'Bob Marley', ask: 'title', options: ['Is This Love', 'No Woman, No Cry', 'Three Little Birds', 'Could You Be Loved'], correct: 3, cue: 'Le refrain', link: 'Les dreadlocks les plus célèbres du monde.' },
+    { id: 'c10', title: "I Was Made for Lovin' You", artist: 'Kiss', ask: 'artist', options: ['Queen', 'Kiss', 'Bee Gees', 'Abba'], correct: 1, cue: 'Le refrain', link: 'Sous le maquillage, des chevelures noires jusqu\'à la taille.' },
+    { id: 'c11', title: "Stayin' Alive", artist: 'Bee Gees', ask: 'title', options: ["Stayin' Alive", 'Night Fever', 'How Deep Is Your Love', 'Tragedy'], correct: 0, cue: 'L\'intro suffit', link: 'Les brushings interminables des frères Gibb.' },
+    { id: 'c12', title: "Je l'aime à mourir", artist: 'Francis Cabrel', ask: 'artist', options: ['Yves Duteil', 'Michel Delpech', 'Francis Cabrel', 'Maxime Le Forestier'], correct: 2, cue: 'Le premier couplet', link: 'Le Cabrel de 1979 : cheveux longs et moustache.' },
+    { id: 'c13', title: "Ce n'est rien", artist: 'Julien Clerc', ask: 'artist', options: ['Julien Clerc', 'Michel Fugain', 'Gérard Lenorman', 'Alain Souchon'], correct: 0, cue: 'Le refrain', link: 'Les boucles de celui qui chantait dans la comédie musicale Hair.' },
+    { id: 'c14', title: 'Are You Gonna Go My Way', artist: 'Lenny Kravitz', ask: 'artist', options: ['Prince', 'Red Hot Chili Peppers', 'Jimi Hendrix', 'Lenny Kravitz'], correct: 3, cue: 'L\'intro à la guitare', link: 'Les dreadlocks de Lenny Kravitz, version 1993.' },
+    { id: 'c15', title: "Gimme All Your Lovin'", artist: 'ZZ Top', ask: 'artist', options: ['Status Quo', 'ZZ Top', 'Dire Straits', 'Lynyrd Skynyrd'], correct: 1, cue: 'Le refrain', link: 'Des cheveux longs… et des barbes plus longues encore.' }
+  ]
+};
+
 module.exports = {
   year: 2027,                          // Titre décerné : Miss France 2027
   electionDate: '2026-12-12',          // Date de la soirée
@@ -356,5 +393,5 @@ module.exports = {
   candidates,
   quizQuestions,
   cultureGQuestions,
-  blindTest
+  blindTests: [blindTest, blindTest2]   // joués l'un après l'autre, chacun avec son podium
 };
