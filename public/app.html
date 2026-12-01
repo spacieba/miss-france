@@ -38,6 +38,9 @@
     <button type="button" class="blind-banner update-banner" id="update-banner" hidden>
         <span>Une nouvelle version de l'appli est disponible</span><span class="blind-banner-go">Recharger</span>
     </button>
+    <button type="button" class="blind-banner" id="karaoke-banner" data-go="karaoke" hidden>
+        <span class="blind-dot" aria-hidden="true"></span><span id="karaoke-banner-text">Miss Karaoké : vote en cours</span><span class="blind-banner-go">Voter</span>
+    </button>
     <button type="button" class="blind-banner" id="blind-banner" data-go="blind" hidden>
         <span class="blind-dot" aria-hidden="true"></span><span id="blind-banner-text">Blind test en cours</span><span class="blind-banner-go">Jouer</span>
     </button>
@@ -262,34 +265,15 @@
             <div id="blind-body"></div>
         </section>
 
-        <!-- DUEL DE CHANT -->
-        <section id="duel" class="section" aria-labelledby="duel-title">
+        <!-- MISS KARAOKÉ : le public note -->
+        <section id="karaoke" class="section" aria-labelledby="karaoke-title">
             <div class="page-head">
-                <div class="page-head-row"><p class="kicker blue">Épreuve d'équipe</p><p class="kicker">Au micro</p></div>
-                <h1 class="headline" id="duel-title">Miss<br><em>Karaoké</em></h1>
+                <div class="page-head-row"><p class="kicker blue" id="karaoke-kicker">En attente</p><p class="kicker">Le public note</p></div>
+                <h1 class="headline" id="karaoke-title">Miss<br><em>Karaoké</em></h1>
             </div>
-            <div class="seg" id="duel-tabs" role="tablist" aria-label="Miss Karaoké" hidden>
-                <button type="button" class="seg-btn active" role="tab" data-duel-view="results">Résultats</button>
-                <button type="button" class="seg-btn" role="tab" data-duel-view="capture">Capture</button>
-                <button type="button" class="seg-btn" role="tab" data-duel-view="library">Références</button>
-            </div>
-            <div id="duel-results-view">
-                <p class="hint">En duel, un chanteur de chaque équipe s'affronte ; en solo, chacun passe à son tour. L'appli écoute et note chaque voix.</p>
-                <div id="duel-list"></div>
-                <div class="admin-block" id="duel-cleanup" hidden></div>
-                <details class="duel-how">
-                    <summary>Comment le duel est noté</summary>
-                    <ul>
-                        <li><b>Justesse</b> : chaque note tenue est comparée au demi-ton le plus proche. Jusqu'à 10 centièmes de demi-ton d'écart sur la moitié du temps chanté, c'est 100 ; à 25, c'est 0. Les notes très courtes ne comptent pas. Une voix entièrement décalée, un peu trop haute ou trop basse, n'est pas pénalisée.</li>
-                        <li><b>Stabilité</b> : une note tenue ne doit pas dériver. Le vibrato n'est pas pénalisé, une voix qui glisse ou qui tremble perd des points.</li>
-                        <li><b>Fidélité à la mélodie</b> : quand une référence a été enregistrée (la voix d'origine, ou quelqu'un qui chante juste). Elle mesure si le chanteur suit les mêmes notes que le modèle, quelle que soit sa tonalité, et même s'il ne chante qu'un extrait.</li>
-                    </ul>
-                    <p>Avec référence (la formule fiable) : fidélité 70 %, stabilité 20 %, justesse 10 %. Sans référence : stabilité 60 %, justesse 40 %, et la note n'est qu'indicative, car même une voix professionnelle n'y atteint pas 100. Moins de 3 points d'écart, c'est un match nul.</p>
-                    <p>Limites : la musique et le bruit de fond brouillent la mesure, et quelqu'un qui glisse exprès d'une note à l'autre perd des points. C'est fait pour départager un duel entre amis, pas pour juger une voix.</p>
-                </details>
-            </div>
-            <div id="duel-capture" hidden></div>
-            <div id="duel-library" hidden></div>
+            <div class="admin-block blind-remote" id="karaoke-remote" hidden></div>
+            <p class="kicker" id="karaoke-players-view" hidden style="margin-bottom: 10px;">Ce que voient les joueurs</p>
+            <div id="karaoke-body"></div>
         </section>
 
         <!-- COSTUME -->
@@ -328,6 +312,7 @@
                 <button type="button" class="lb-tab" data-lb="quiz">Quiz</button>
                 <button type="button" class="lb-tab" data-lb="culture">Culture G</button>
                 <button type="button" class="lb-tab" data-lb="blind">Blind test</button>
+                <button type="button" class="lb-tab" data-lb="karaoke">Karaoké</button>
                 <button type="button" class="lb-tab" data-lb="costume">Costume</button>
             </div>
             <div class="lb-where" id="lb-mode" role="group" aria-label="Épreuves prises en compte">
@@ -362,6 +347,7 @@
                 <li><span>Quiz Miss France (3 meilleurs scores)</span><strong>15 · 10 · 5</strong></li>
                 <li><span>Culture G (3 meilleurs scores)</span><strong>15 · 10 · 5</strong></li>
                 <li><span>Blind test (3 meilleurs scores)</span><strong>15 · 10 · 5</strong></li>
+                <li><span>Miss Karaoké (3 meilleures notes du public)</span><strong>15 · 10 · 5</strong></li>
                 <li><span>Meilleur costume (3 plus votés)</span><strong>30 · 20 · 10</strong></li>
             </ul>
             <div class="rules-total"><span class="kicker">Maximum possible</span><span class="serif"><span class="rules-max">310</span> pts</span></div>
@@ -428,7 +414,7 @@
     <script src="pronostics.js"></script>
     <script src="games.js"></script>
     <script src="blind.js"></script>
-    <script src="duel.js"></script>
+    <script src="karaoke.js"></script>
     <script src="costume.js"></script>
     <script src="leaderboard.js"></script>
     <script src="admin.js"></script>

@@ -197,6 +197,7 @@ function go(section, { push = true } = {}) {
     window.scrollTo({ top: 0 });
     if (push && location.hash !== `#${section}`) history.pushState({ section }, '', `#${section}`);
     if (typeof updateBlindBanner === 'function' && typeof Blind !== 'undefined') updateBlindBanner(Blind.data);
+    if (typeof updateKaraokeBanner === 'function') updateKaraokeBanner();
     const loader = App.loaders[section];
     if (loader) Promise.resolve(loader()).catch(err => toast(err.message, 'error'));
 }
@@ -295,7 +296,7 @@ async function loadUne() {
         { go: 'quiz', title: 'Le quiz Miss France', sub: quiz.totalAnswers ? `${quiz.totalAnswers}/${App.edition.quizCount} réponses · ${quiz.correctAnswers} justes` : `${App.edition.quizCount} questions`, pts: s.quiz_score },
         { go: 'culture-g', title: 'La Culture G', sub: cg.totalAnswers ? `${cg.totalAnswers}/${cg.totalQuestions} réponses` : 'Le vrai test des candidates', pts: s.culture_g_score },
         ...(isAway() ? [] : [{ go: 'blind', title: 'Le blind test', sub: `En direct, à ${placeName()}`, pts: s.blind_points }]),
-        { go: 'duel', title: 'Miss Karaoké', sub: 'En duel ou en solo, au micro', pts: null },
+        { go: 'karaoke', title: 'Miss Karaoké', sub: 'On chante, le public note', pts: s.karaoke_points },
         { go: 'costume', title: 'Le meilleur costume', sub: myPhoto.photo ? (myPhoto.isPublic ? 'Mon look est en ligne' : 'Mon look est privé') : 'Poster mon look', pts: s.defis_score },
         { go: 'leaderboard', title: 'Le palmarès', sub: 'Le classement du comité', pts: null }
     ];
@@ -408,7 +409,7 @@ async function loadEdition() {
     document.querySelectorAll('.edition-year').forEach(el => { el.textContent = e.year; });
     const semi = Number(e.semiFinalists) || 15;
     document.querySelectorAll('.semi-n').forEach(el => { el.textContent = semi; });
-    document.querySelectorAll('.rules-max').forEach(el => { el.textContent = semi * 5 + 265; });
+    document.querySelectorAll('.rules-max').forEach(el => { el.textContent = semi * 5 + 280; });
     document.querySelectorAll('.quiz-count').forEach(el => { el.textContent = e.quizCount; });
     document.querySelectorAll('.culture-g-label').forEach(el => { el.textContent = e.cultureGLabel; });
     if (e.electionDate) {

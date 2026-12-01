@@ -980,3 +980,35 @@ a:hover { color: var(--ink); }
 .toc-item.locked .toc-num { color: var(--ink-2); }
 .toc-item.locked .toc-pts { font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; }
 .preview-hint .btn-link { display: inline; padding: 0; min-height: 0; }
+
+/* ============================================================
+   Miss Karaoké : vote du public
+   ============================================================ */
+.k-live { margin-bottom: 8px; }
+.k-question { margin: 6px 0 16px; }
+.k-question em { font-style: italic; color: var(--blue); }
+.k-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.k-note { min-height: 62px; border: 1.5px solid var(--ink); background: transparent; font-family: var(--serif); font-size: 30px; line-height: 1; color: var(--ink); }
+.k-note.picked, .k-choice.picked { background: var(--blue); border-color: var(--blue); color: #fff; }
+.k-duel { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.k-choice { min-height: 120px; padding: 12px; border: 1.5px solid var(--ink); background: transparent; color: var(--ink); }
+.k-choice .serif { font-family: var(--serif); font-style: italic; font-size: 30px; line-height: 1.05; overflow-wrap: anywhere; }
+.k-status { margin: 14px 0 0; }
+.k-status.ok { color: var(--success); font-weight: 600; }
+.k-result { margin: 8px 0 14px; padding: 22px 16px; text-align: center; background: var(--paper-2); }
+.k-result.big { background: var(--ink); color: var(--paper); }
+.k-result.big .kicker { color: inherit; opacity: 0.75; }
+.k-winner { margin: 8px 0 4px; font-family: var(--serif); font-style: italic; font-weight: 400; font-size: clamp(38px, 12vw, 64px); line-height: 0.95; overflow-wrap: anywhere; }
+.k-mark { margin: 4px 0; font-family: var(--serif); font-size: 64px; line-height: 0.95; }
+.k-mark small { font-family: var(--sans); font-size: 15px; opacity: 0.75; }
+.k-result .small { margin: 6px 0 0; opacity: 0.85; }
+.k-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 14px 0 4px; text-align: left; }
+.k-side { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.k-side-name { font-family: var(--serif); font-size: 20px; line-height: 1.1; overflow-wrap: anywhere; }
+.k-side.win .k-side-name { font-style: italic; }
+.k-side-count { font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.8; }
+.k-result.big .duel-bar { background: rgba(247,242,238,0.25); }
+.k-result.big .duel-bar i { background: var(--paper); }
+.k-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
+.k-pick .input { width: 100%; }
+#karaoke-remote .duel-modes { margin: 4px 0 12px; }

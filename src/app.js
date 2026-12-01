@@ -276,7 +276,7 @@ const photoUrl = (userId, version) => (version ? `/api/photos/${userId}?v=${vers
 
 const SCORING = { top15: 5, bonusTop15: 10, top5: 8, bonusTop5: 20, finalPosition: 8, pronoOr: 80 };
 
-const recomputeTotals = (tx) => tx`update scores set total_score = quiz_score + culture_g_score + pronostics_score + defis_score + blind_points`;
+const recomputeTotals = (tx) => tx`update scores set total_score = quiz_score + culture_g_score + pronostics_score + defis_score + blind_points + karaoke_points`;
 
 const bonusTop5Won = (prono, official) => Boolean(prono.bonus_top5)
   && (official.top15 || []).includes(prono.bonus_top5) && !(official.top5 || []).includes(prono.bonus_top5);
@@ -1034,12 +1034,95 @@ app.get('/api/duels', requireAuth, wrap(async (req, res) => {
 }));
 
 // ============================================
+// MISS KARAOKÉ : le public note. L'admin ouvre un passage (un chanteur en solo, deux en duel),
+// chaque personne présente vote sur son téléphone (une note de 1 à 10 en solo, son préféré en duel),
+// puis l'admin clôture et le résultat s'affiche partout.
+// Chaque passage donne une note sur 10 à chaque chanteur : la moyenne des votes en solo,
+// 10 × sa part des voix en duel. La meilleure note de chacun fait le classement du karaoké,
+// dont les trois premiers gagnent des points au classement général.
+// ============================================
+
+const KARAOKE_AWARDS = [15, 10, 5];
+const round1 = (n) => Math.round(n * 10) / 10;
+const karaokeOpenRound = async () => (await sql`select * from karaoke_rounds where status = 'open' order by id desc limit 1`)[0] || null;
+const karaokeEligible = (user) => user.is_admin || user.location !== 'away';
+const karaokeCanVote = (user, round) => karaokeEligible(user) && !round.singers.some(x => x.id === user.id);
+
+function karaokeResult(round, values) {
+  const n = values.length;
+  if (round.mode === 'solo') {
+    const avg = n ? round1(values.reduce((a, b) => a + b, 0) / n) : null;
+    return { n, marks: [avg], counts: null, winner: -1 };
+  }
+  const c1 = values.filter(v => v === 1).length, c0 = n - c1;
+  return { n, marks: n ? [round1(10 * c0 / n), round1(10 * c1 / n)] : [null, null], counts: [c0, c1], winner: n === 0 || c0 === c1 ? -1 : c0 > c1 ? 0 : 1 };
+}
+
+// Classement : la meilleure note de chaque chanteur, tous passages clôturés confondus
+function karaokeRanking(rounds) {
+  const best = new Map();
+  for (const r of rounds) {
+    (r.singers || []).forEach((x, i) => {
+      const mark = r.result?.marks?.[i];
+      if (mark === null || mark === undefined) return;
+      const key = x.id ? `u${x.id}` : `n${normalizeText(x.name)}`;
+      const cur = best.get(key) || { id: x.id || null, name: x.name, best: -1, passes: 0 };
+      cur.passes++; if (mark > cur.best) cur.best = mark;
+      best.set(key, cur);
+    });
+  }
+  return [...best.values()].sort((a, b) => b.best - a.best || a.name.localeCompare(b.name));
+}
+
+async function recalculateKaraokePoints() {
+  const rounds = await sql`select singers, result from karaoke_rounds where status = 'closed'`;
+  const ranked = karaokeRanking(rounds).filter(x => x.id);
+  const players = ranked.length ? await sql`select id, pseudo::text as pseudo from users where not is_admin` : [];
+  const rows = ranked.map(x => ({ id: x.id, pseudo: players.find(p => p.id === x.id)?.pseudo, v: x.best })).filter(x => x.pseudo);
+  return sql.begin(tx => awardByRank(tx, rows, 'karaoke_points', KARAOKE_AWARDS));
+}
+
+app.get('/api/karaoke', requireAuth, wrap(async (req, res) => {
+  const open = await karaokeOpenRound();
+  const closed = await sql`select id, mode, song, singers, result, closed_at from karaoke_rounds where status = 'closed' order by id desc limit 60`;
+  const awards = await sql`select user_id, karaoke_points from scores where karaoke_points > 0`;
+  let round = null;
+  if (open) {
+    const [mine] = await sql`select value from karaoke_votes where round_id = ${open.id} and voter_id = ${req.user.id}`;
+    round = {
+      id: open.id, mode: open.mode, song: open.song, singers: open.singers.map(x => ({ name: x.name })),
+      isSinger: open.singers.some(x => x.id === req.user.id), canVote: karaokeCanVote(req.user, open), myVote: mine ? mine.value : null
+    };
+  }
+  res.json({
+    eligible: karaokeEligible(req.user),
+    round,
+    history: closed.map(r => ({ id: r.id, mode: r.mode, song: r.song, singers: r.singers.map(x => ({ name: x.name, me: x.id === req.user.id })), result: r.result, at: r.closed_at })),
+    ranking: karaokeRanking(closed).map(x => ({ name: x.name, best: x.best, passes: x.passes, me: x.id === req.user.id, awarded: x.id ? (awards.find(a => a.user_id === x.id)?.karaoke_points || 0) : 0 })),
+    awards: KARAOKE_AWARDS
+  });
+}));
+
+app.post('/api/karaoke/vote', requireAuth, wrap(async (req, res) => {
+  const open = await karaokeOpenRound();
+  if (!open || open.id !== Number(req.body.roundId)) return res.status(409).json({ error: 'Trop tard : les votes sont clos.' });
+  if (!karaokeEligible(req.user)) return res.status(403).json({ error: 'Le vote est réservé aux personnes présentes.' });
+  if (!karaokeCanVote(req.user, open)) return res.status(403).json({ error: 'On ne vote pas pour soi-même.' });
+  const value = Number(req.body.value);
+  const valid = Number.isInteger(value) && (open.mode === 'solo' ? value >= 1 && value <= 10 : value === 0 || value === 1);
+  if (!valid) return res.status(400).json({ error: 'Vote invalide' });
+  await sql`insert into karaoke_votes (round_id, voter_id, value) values (${open.id}, ${req.user.id}, ${value})
+    on conflict (round_id, voter_id) do update set value = excluded.value, created_at = now()`;
+  res.json({ success: true });
+}));
+
+// ============================================
 // ROUTES : CLASSEMENT
 // ============================================
 
 app.get('/api/leaderboard', requireAuth, wrap(async (req, res) => {
   res.json(await sql`
-    select u.pseudo::text as pseudo, u.location, u.team, s.user_id, s.quiz_score, s.culture_g_score, s.pronostics_score, s.defis_score, s.blind_points, s.total_score
+    select u.pseudo::text as pseudo, u.location, u.team, s.user_id, s.quiz_score, s.culture_g_score, s.pronostics_score, s.defis_score, s.blind_points, s.karaoke_points, s.total_score
     from scores s join users u on s.user_id = u.id
     where not u.is_admin order by s.total_score desc, u.pseudo asc`);
 }));
@@ -1197,6 +1280,69 @@ admin.post('/blind', wrap(async (req, res) => {
   res.json(await adminBlindView());
 }));
 
+// Télécommande de Miss Karaoké
+const adminKaraokeView = async () => {
+  const open = await karaokeOpenRound();
+  const players = await sql`select id, pseudo::text as pseudo from users where not is_admin and location is distinct from 'away' order by pseudo`;
+  let round = null;
+  if (open) {
+    const [{ n }] = await sql`select count(*) as n from karaoke_votes where round_id = ${open.id}`;
+    const singerIds = open.singers.map(x => x.id).filter(Boolean);
+    round = { id: open.id, mode: open.mode, song: open.song, singers: open.singers.map(x => ({ name: x.name })), votes: n, voters: players.filter(p => !singerIds.includes(p.id)).length };
+  }
+  return { round, players };
+};
+
+admin.get('/karaoke', wrap(async (req, res) => res.json(await adminKaraokeView())));
+
+admin.post('/karaoke/open', wrap(async (req, res) => {
+  if (await karaokeOpenRound()) return res.status(409).json({ error: 'Un passage est déjà en cours : clôture-le d\'abord.' });
+  const mode = req.body.mode === 'duel' ? 'duel' : 'solo';
+  const wanted = Array.isArray(req.body.singers) ? req.body.singers.slice(0, mode === 'duel' ? 2 : 1) : [];
+  if (wanted.length !== (mode === 'duel' ? 2 : 1)) return res.status(400).json({ error: mode === 'duel' ? 'Choisis les deux chanteurs' : 'Choisis le chanteur' });
+  const players = await sql`select id, pseudo::text as pseudo from users where not is_admin`;
+  const singers = [];
+  for (const w of wanted) {
+    const p = w?.id ? players.find(x => x.id === Number(w.id)) : null;
+    const name = p ? p.pseudo : (typeof w?.name === 'string' ? w.name.trim().slice(0, 24) : '');
+    if (!name) return res.status(400).json({ error: 'Chanteur manquant' });
+    singers.push({ id: p ? p.id : null, name });
+  }
+  if (mode === 'duel' && normalizeText(singers[0].name) === normalizeText(singers[1].name)) return res.status(400).json({ error: 'Il faut deux chanteurs différents' });
+  const song = typeof req.body.song === 'string' ? req.body.song.trim().slice(0, 60) : '';
+  await sql`insert into karaoke_rounds (mode, song, singers) values (${mode}, ${song || null}, ${sql.json(singers)})`;
+  res.json(await adminKaraokeView());
+}));
+
+admin.post('/karaoke/close', wrap(async (req, res) => {
+  const open = await karaokeOpenRound();
+  if (!open) return res.status(409).json({ error: 'Aucun passage en cours.' });
+  const votes = await sql`select value from karaoke_votes where round_id = ${open.id}`;
+  const result = karaokeResult(open, votes.map(v => v.value));
+  await sql`update karaoke_rounds set status = 'closed', result = ${sql.json(result)}, closed_at = now() where id = ${open.id}`;
+  await recalculateKaraokePoints();
+  res.json({ ...(await adminKaraokeView()), closed: { id: open.id, result } });
+}));
+
+// Annuler le passage en cours (erreur de chanteur, faux départ) : ses votes sont jetés
+admin.post('/karaoke/cancel', wrap(async (req, res) => {
+  await sql`delete from karaoke_rounds where status = 'open'`;
+  res.json(await adminKaraokeView());
+}));
+
+admin.delete('/karaoke', wrap(async (req, res) => {
+  const gone = await sql`delete from karaoke_rounds returning id`;
+  await recalculateKaraokePoints();
+  res.json({ success: true, message: gone.length ? `${gone.length} passage${gone.length > 1 ? 's' : ''} effacé${gone.length > 1 ? 's' : ''}.` : 'Il n\'y avait rien à effacer.' });
+}));
+
+admin.delete('/karaoke/:id', wrap(async (req, res) => {
+  const gone = await sql`delete from karaoke_rounds where id = ${Number(req.params.id)} returning id`;
+  if (!gone.length) return res.status(404).json({ error: 'Passage non trouvé' });
+  await recalculateKaraokePoints();
+  res.json({ success: true, message: 'Passage supprimé.' });
+}));
+
 admin.post('/app-open', wrap(async (req, res) => {
   const open = req.body.open === true;
   await sql`update official_results set app_open = ${open} where id = 1`;
@@ -1352,6 +1498,7 @@ admin.delete('/users/:id', wrap(async (req, res) => {
   await recalculateCultureGPoints();
   await recalculateCostumePoints();
   if (BLIND && blindState(await getOfficial()).phase === 'done') await recalculateBlindPoints();
+  await recalculateKaraokePoints();
   res.json({ success: true, message: `Joueur "${user.pseudo}" supprimé` });
 }));
 
@@ -1429,8 +1576,9 @@ admin.post('/reset-all-data', wrap(async (req, res) => {
     await tx`delete from costume_photos`;
     await tx`update users set costume_photo_public = false`;
     await tx`update scores set quiz_score = 0, quiz_correct = 0, culture_g_score = 0, culture_g_correct = 0,
-      pronostics_score = 0, defis_score = 0, blind_points = 0, total_score = 0`;
+      pronostics_score = 0, defis_score = 0, blind_points = 0, karaoke_points = 0, total_score = 0`;
     await tx`delete from blind_answers`;
+    await tx`delete from karaoke_rounds`;
     await tx`delete from duels`;
     await tx`delete from team_events`;
     await tx`update official_results set blind = ${tx.json({ phase: 'idle', index: -1 })} where id = 1`;
