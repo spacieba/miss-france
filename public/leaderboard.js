@@ -132,6 +132,12 @@ async function renderTab() {
 
 async function loadLeaderboard() {
     $('lb-tab-teams').hidden = !(App.edition.teams || []).length;
+    const away = typeof isAway === 'function' && isAway();
+    document.querySelectorAll('[data-lb="blind"], [data-lb="karaoke"]').forEach(b => { b.hidden = away; });
+    if (away && (Board.tab === 'blind' || Board.tab === 'karaoke')) {
+        Board.tab = 'total';
+        document.querySelectorAll('.lb-tab').forEach(x => x.classList.toggle('active', x.dataset.lb === 'total'));
+    }
     $('lb-tab-home').hidden = !App.edition.place;
     const { rank } = await refreshScore();
     $('lb-kicker').textContent = rank ? `Tu es ${ordinal(rank)} sur ${App.leaderboard.length}` : 'Le classement';

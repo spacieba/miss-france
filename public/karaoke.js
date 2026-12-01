@@ -46,6 +46,12 @@ function karaokeResultHtml(r, { big = false, admin = false } = {}) {
 function renderKaraoke() {
     const d = Karaoke.data;
     const box = kEl('karaoke-body');
+    if (d.away) {
+        kEl('karaoke-kicker').textContent = 'Sur place uniquement';
+        box.innerHTML = `<div class="blind-wait"><h2 class="subhead">Miss Karaoké se joue <em>à ${escapeHtml(placeName())}</em></h2>
+            <p class="hint">On chante et on vote dans le salon : impossible d'y participer à distance. Les pronostics, le quiz, la Culture G et le concours de costumes, eux, sont ouverts à tout le monde.</p></div>`;
+        return;
+    }
     const r = d.round;
     kEl('karaoke-kicker').textContent = r ? 'Vote en cours' : d.history.length ? `${d.history.length} passage${d.history.length > 1 ? 's' : ''}` : 'En attente';
     let top = '';
@@ -259,12 +265,12 @@ document.addEventListener('app:ready', () => {
     // Rafraîchissement : rapide sur la rubrique, plus lent ailleurs (pour le bandeau)
     let tick = 0;
     setInterval(() => {
-        if (document.visibilityState !== 'visible' || (typeof isLocked === 'function' && isLocked('karaoke'))) return;
+        if (document.visibilityState !== 'visible' || (typeof isLocked === 'function' && isLocked('karaoke')) || isAway()) return;
         tick++;
         if (App.current === 'karaoke') {
             refreshKaraoke().catch(() => {});
             if (App.user.isAdmin) refreshKaraokeAdmin().catch(() => {});
         } else if (tick % 4 === 0 && App.current !== 'admin') refreshKaraoke().catch(() => {});
     }, 2500);
-    if (!(typeof isLocked === 'function' && isLocked('karaoke'))) refreshKaraoke().catch(() => {});
+    if (!(typeof isLocked === 'function' && isLocked('karaoke')) && !isAway()) refreshKaraoke().catch(() => {});
 });

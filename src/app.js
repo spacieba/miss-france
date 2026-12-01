@@ -1083,6 +1083,8 @@ async function recalculateKaraokePoints() {
 }
 
 app.get('/api/karaoke', requireAuth, wrap(async (req, res) => {
+  // Jeu de salon : réservé aux personnes sur place (comme le blind test)
+  if (!karaokeEligible(req.user)) return res.json({ away: true, eligible: false, round: null, history: [], ranking: [], awards: KARAOKE_AWARDS });
   const open = await karaokeOpenRound();
   const closed = await sql`select id, mode, song, singers, result, closed_at from karaoke_rounds where status = 'closed' order by id desc limit 60`;
   const awards = await sql`select user_id, karaoke_points from scores where karaoke_points > 0`;
