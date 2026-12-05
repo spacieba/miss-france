@@ -51,23 +51,24 @@ async function enablePush({ ask = true } = {}) {
 
 // Carte « active les notifications » (rubrique et Une) : son contenu dépend de ce que le téléphone sait faire
 function pushCardHtml() {
-    if (!App.edition.pushKey || !App.edition.pique) return '';
-    const card = (text, button) => `<div class="pq-notif"><p><strong>Sois prévenu(e) quand tu es tiré(e) au sort.</strong> ${text}</p>${button}</div>`;
+    if (!App.edition.pushKey) return '';
+    const what = App.edition.pique && !isAway() ? 'Compte à rebours, annonces du comité, et ton tirage au sort pour les piments.' : 'Compte à rebours du matin et annonces du comité.';
+    const card = (text, button) => `<div class="pq-notif"><p><strong>Les notifications du comité.</strong> ${what} ${text}</p>${button}</div>`;
     if (pushNeedsInstall()) {
         return card("Sur iPhone, les notifications ne marchent qu'une fois l'appli installée sur l'écran d'accueil.",
             '<button type="button" class="btn btn-sm" data-pq-install>Installer l\'appli</button>');
     }
-    if (!pushSupported()) return '<p class="hint">Ce navigateur ne sait pas recevoir de notifications : garde l\'appli ouverte, le tirage au sort s\'y affiche en grand.</p>';
-    if (Notification.permission === 'denied') return '<p class="hint">Les notifications sont bloquées pour ce site dans les réglages du téléphone. Garde l\'appli ouverte : le tirage au sort s\'y affiche en grand.</p>';
+    if (!pushSupported()) return '<p class="hint">Ce navigateur ne sait pas recevoir de notifications : garde l\'appli ouverte, les annonces s\'y affichent en grand.</p>';
+    if (Notification.permission === 'denied') return '<p class="hint">Les notifications sont bloquées pour ce site dans les réglages du téléphone. Garde l\'appli ouverte : les annonces s\'y affichent en grand.</p>';
     if (Notification.permission === 'granted' && Pique.subscribed) return '<p class="hint k-status ok pq-notif-ok">Notifications activées sur ce téléphone.</p>';
-    return card('Une notification arrive sur ton téléphone, même verrouillé.',
+    return card('Elles arrivent sur ton téléphone, même verrouillé.',
         '<button type="button" class="btn btn-sm" data-pq-notif>Activer les notifications</button>');
 }
 
 function renderUneNotif() {
     const box = pEl('une-notif');
     if (!box) return;
-    const show = Boolean(App.edition.pique && App.edition.pushKey) && !isAway()
+    const show = Boolean(App.edition.pushKey)
         && (pushNeedsInstall() || (pushSupported() && Notification.permission === 'default'));
     box.hidden = !show;
     box.innerHTML = show ? pushCardHtml() : '';
@@ -77,7 +78,7 @@ async function onPushButton(button) {
     button.disabled = true;
     try {
         const ok = await enablePush();
-        toast(ok ? 'Notifications activées !' : 'Notifications refusées : garde l\'appli ouverte pour voir les tirages.', ok ? 'success' : '');
+        toast(ok ? 'Notifications activées !' : 'Notifications refusées : tu ne verras les annonces que dans l\'appli ouverte.', ok ? 'success' : '');
     } catch (err) { toast('Impossible d\'activer les notifications sur ce téléphone.', 'error'); }
     renderUneNotif();
     if (App.current === 'pique' && Pique.data) renderPique();
@@ -310,6 +311,58 @@ async function refreshPiqueAdmin({ force = false } = {}) {
     if (next) next.textContent = piqueNextText(a);
 }
 
+// ---------- Message libre de l'organisateur (onglet Admin) ----------
+
+const AdminPush = { audience: 'all', info: null };
+
+function renderAdminPush() {
+    const box = pEl('admin-push');
+    const i = AdminPush.info;
+    if (!box || !i) return;
+    const n = AdminPush.audience === 'home' ? i.home : i.all;
+    box.innerHTML = `
+        ${statusTag(i.enabled ? `${i.all} personne${i.all > 1 ? 's' : ''} joignable${i.all > 1 ? 's' : ''}` : 'Non configurées', i.enabled ? 'ok' : '')}
+        <h3>Les <em>notifications</em></h3>
+        <p class="hint">Chaque matin à 9 h, un compte à rebours part tout seul vers ceux qui ont activé les notifications. Tu peux aussi leur écrire quand tu veux.</p>
+        ${i.enabled ? `
+        <div class="duel-modes" role="group" aria-label="Destinataires">
+            <button type="button" class="chip ${AdminPush.audience === 'all' ? 'active' : ''}" data-push-audience="all">Tout le monde (${i.all})</button>
+            <button type="button" class="chip ${AdminPush.audience === 'home' ? 'active' : ''}" data-push-audience="home">Sur place (${i.home})</button>
+        </div>
+        <input type="text" class="input" id="admin-push-text" maxlength="160" placeholder="Ton message (160 caractères max)" autocomplete="off" style="width: 100%;" value="${escapeHtml(pEl('admin-push-text')?.value || '')}">
+        <button type="button" class="btn btn-blue btn-block btn-between" id="admin-push-send" style="margin-top: 12px;" ${n ? '' : 'disabled'}><span>Envoyer la notification</span>${ARROW}</button>` : ''}`;
+}
+
+async function refreshAdminPush() {
+    AdminPush.info = await api('/api/admin/push');
+    renderAdminPush();
+}
+
+function initAdminPush() {
+    const box = pEl('admin-push');
+    if (!box || !App.user.isAdmin) return;
+    const previous = App.loaders.admin;
+    App.loaders.admin = async () => { refreshAdminPush().catch(() => {}); if (previous) return previous(); };
+    if (App.current === 'admin') refreshAdminPush().catch(() => {});
+    box.addEventListener('click', async (e) => {
+        const chip = e.target.closest('[data-push-audience]');
+        if (chip) { AdminPush.audience = chip.dataset.pushAudience; return renderAdminPush(); }
+        const send = e.target.closest('#admin-push-send');
+        if (!send || send.disabled) return;
+        const message = pEl('admin-push-text').value.trim();
+        if (!message) return toast('Écris ton message.', 'error');
+        const who = AdminPush.audience === 'home' ? `aux ${AdminPush.info.home} personne(s) sur place` : `aux ${AdminPush.info.all} personne(s) joignables`;
+        if (!confirm(`Envoyer cette notification ${who} ?\n\n« ${message} »`)) return;
+        send.disabled = true;
+        try {
+            const data = await api('/api/admin/push', { method: 'POST', body: { message, audience: AdminPush.audience } });
+            toast(data.message, 'success');
+            pEl('admin-push-text').value = '';
+        } catch (err) { toast(err.message, 'error'); }
+        refreshAdminPush().catch(() => {});
+    });
+}
+
 function loadPique() {
     const admin = App.user.isAdmin;
     pEl('pique-remote').hidden = !admin;
@@ -373,14 +426,15 @@ document.addEventListener('app:ready', () => {
     // Une notification touchée ramène l'appli sur la rubrique
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.addEventListener('message', (e) => {
-            if (e.data && e.data.type === 'mf-go') { go(e.data.section || 'pique'); if (piqueOn()) refreshPique({ force: true }).catch(() => {}); }
+            if (e.data && e.data.type === 'mf-go') { go(e.data.section || 'une'); if (piqueOn()) refreshPique({ force: true }).catch(() => {}); }
         });
     }
     // Téléphone déjà autorisé : on s'assure que son abonnement est bien connu du serveur
-    if (App.edition.pique && pushSupported() && Notification.permission === 'granted') {
+    if (App.edition.pushKey && pushSupported() && Notification.permission === 'granted') {
         enablePush({ ask: false }).then(() => { renderUneNotif(); if (App.current === 'pique' && Pique.data) renderPique(); }).catch(() => {});
     }
     renderUneNotif();
+    initAdminPush();
 
     // Rafraîchissement : toutes les 5 s sur la rubrique, toutes les 10 s ailleurs (annonce et bandeau)
     let tick = 0;

@@ -108,6 +108,7 @@ Il n'y a pas de minuteur sur Vercel : le tirage est fait par la première requê
 
 #### Notifications push
 Le tirage est annoncé en plein écran dans l'appli ouverte, et par notification push (bibliothèque `web-push`, **v3** : la v4 est en ESM et plante sur Vercel) sur les téléphones qui les ont activées : la personne tirée, les autres présents et l'admin. Clés `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` dans Vercel ; abonnements dans `push_subs`. Sur iPhone, les notifications n'existent qu'une fois l'appli installée sur l'écran d'accueil (iOS 16.4 ou plus). La télécommande permet d'envoyer une notification de test.
+Tout le monde peut activer les notifications depuis la Une (joueurs à distance compris, qui ne reçoivent pas les tirages). Deux autres usages : un **compte à rebours chaque matin à 9 h** (`GET /api/push/daily`, appelé par un second cron Supabase à 8 h UTC ; l'adresse n'envoie qu'entre 9 h et 10 h heure de Paris et une seule fois par jour, grâce à une ligne `daily-push:<date>` dans `rate_limits`), et un **message libre de l'organisateur** depuis l'onglet Admin, à tout le monde ou aux seuls présents.
 
 #### Les blind tests (en direct)
 Il peut y en avoir plusieurs (`blindTests` dans le fichier d'édition ; deux en 2027 : 30 chansons où l'on parle de cheveux, puis 15 chanteurs et groupes à cheveux longs). Ils se jouent l'un après l'autre : entre deux manches, la télécommande permet de choisir lequel lancer. Chacun a son thème caché, son podium et ses 15/10/5 points ; `official_results.blind` garde `{ test, phase, index, done }`.

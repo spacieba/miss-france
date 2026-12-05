@@ -1231,6 +1231,50 @@ app.post('/api/push/unsubscribe', requireAuth, wrap(async (req, res) => {
   res.json({ success: true });
 }));
 
+// Compte à rebours du matin : un cron (Supabase pg_cron, 8 h UTC = 9 h à Paris en hiver) appelle cette
+// adresse une fois par jour. Elle n'envoie qu'entre 9 h et 10 h, heure de Paris, et une seule fois par jour
+// (la « réservation » du jour est une ligne de rate_limits, nettoyée ensuite comme les autres) :
+// l'appeler à la main ne peut donc ni avancer ni doubler l'envoi.
+const parisNow = () => {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' })
+    .formatToParts(new Date()).map(p => [p.type, p.value]));
+  return { day: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) };
+};
+const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
+
+function dailyMessage(days, open) {
+  const title = days === 0 ? `C'est ce soir : Miss France ${YEAR}` : days === 1 ? `Demain, c'est Miss France ${YEAR}` : `J-${days} avant Miss France ${YEAR}`;
+  const theme = edition.theme?.name;
+  const closed = [
+    `${candidates.length} candidates à découvrir dans l'appli : laquelle a ta préférence ?`,
+    theme ? `Le thème de la soirée : ${theme}. Ta tenue est prête ?` : 'Ta tenue de soirée est prête ?',
+    'Photos, biographies : révise tes candidates avant le grand soir.',
+    'Le comité se prépare. Les jeux ouvrent bientôt !'
+  ];
+  const opened = [
+    `Tes pronostics sont faits ? Le Top ${SEMI} et le prono d'or t'attendent.`,
+    'Un petit quiz Miss France pour grimper au classement ?',
+    'Le vrai test de culture générale des candidates : oseras-tu ?',
+    theme ? `Thème de la soirée : ${theme}. Pense à poster ton look.` : 'Pense à poster ton look pour le concours.'
+  ];
+  let body;
+  if (days === 0) body = open ? 'Rendez-vous ce soir. Dernière ligne droite pour les pronostics !' : 'Rendez-vous ce soir : les jeux ouvrent très bientôt.';
+  else { const lines = open ? opened : closed; body = lines[days % lines.length]; }
+  return { title, body, tag: 'mf-daily', url: '/app.html' };
+}
+
+app.get('/api/push/daily', wrap(async (req, res) => {
+  const now = parisNow();
+  const days = daysBetween(now.day, edition.electionDate);
+  if (!VAPID || now.hour !== 9 || !(days >= 0 && days <= 30)) return res.json({ ok: true, sent: false });
+  const claimed = await sql`insert into rate_limits (key, count, reset_at) values (${`daily-push:${now.day}`}, 1, now() + interval '2 days')
+    on conflict (key) do nothing returning key`;
+  if (!claimed.length) return res.json({ ok: true, sent: false });
+  const subs = await sql`select endpoint, p256dh, auth, user_id from push_subs`;
+  const sent = await pushSend(subs, dailyMessage(days, await isAppOpen()));
+  res.json({ ok: true, sent: true, devices: sent });
+}));
+
 // ============================================
 // ÇA PIQUE : des piments de plus en plus forts (edition.pique.peppers), réservé aux personnes sur place.
 // L'admin « démarre la soirée » ; à partir de là l'appli tire quelqu'un au sort toute seule, à intervalles
@@ -1709,6 +1753,26 @@ admin.post('/app-open', wrap(async (req, res) => {
   await sql`update official_results set app_open = ${open} where id = 1`;
   openCache = { value: open, at: Date.now() };
   res.json({ success: true, open, message: open ? "L'appli est ouverte aux joueurs." : "L'appli est refermée : les joueurs ne voient plus que les candidates." });
+}));
+
+// Message libre de l'organisateur, envoyé en notification à tout le monde ou aux seuls présents
+admin.get('/push', wrap(async (req, res) => {
+  const [{ total }] = await sql`select count(distinct user_id) as total from push_subs`;
+  const [{ home }] = await sql`select count(distinct s.user_id) as home from push_subs s join users u on u.id = s.user_id where u.is_admin or u.location is distinct from 'away'`;
+  res.json({ enabled: Boolean(VAPID), all: total, home });
+}));
+
+admin.post('/push', wrap(async (req, res) => {
+  if (!VAPID) return res.status(503).json({ error: 'Les notifications ne sont pas configurées (clés VAPID).' });
+  const body = typeof req.body.message === 'string' ? req.body.message.trim().slice(0, 160) : '';
+  if (!body) return res.status(400).json({ error: 'Écris ton message' });
+  const title = (typeof req.body.title === 'string' && req.body.title.trim().slice(0, 50)) || `Miss France ${YEAR} · le comité`;
+  const subs = req.body.audience === 'home'
+    ? await sql`select s.endpoint, s.p256dh, s.auth, s.user_id from push_subs s join users u on u.id = s.user_id where u.is_admin or u.location is distinct from 'away'`
+    : await sql`select endpoint, p256dh, auth, user_id from push_subs`;
+  if (!subs.length) return res.status(409).json({ error: 'Personne n\'a encore activé les notifications.' });
+  const sent = await pushSend(subs, { title, body, tag: `mf-msg-${Date.now()}`, url: '/app.html' });
+  res.json({ success: true, message: `Message envoyé à ${sent} appareil${sent > 1 ? 's' : ''} sur ${subs.length}.` });
 }));
 
 admin.get('/stats', wrap(async (req, res) => {

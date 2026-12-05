@@ -28,3 +28,12 @@ create index if not exists push_subs_user on public.push_subs (user_id);
 alter table public.pique_draws enable row level security;
 alter table public.push_subs enable row level security;
 grant select, insert, update, delete on public.pique_draws, public.push_subs to miss_app;
+
+-- Minuteurs (extensions pg_cron et pg_net) : tirage de « Ça pique » chaque minute, compte à rebours à 9 h (8 h UTC en hiver).
+-- Remplacer l'adresse si le domaine de production change.
+create extension if not exists pg_cron;
+create extension if not exists pg_net;
+select cron.schedule('ca-pique-tick', '* * * * *',
+  $$select net.http_get(url := 'https://miss-france-nine.vercel.app/api/pique/tick', timeout_milliseconds := 12000)$$);
+select cron.schedule('compte-a-rebours-matin', '0 8 * * *',
+  $$select net.http_get(url := 'https://miss-france-nine.vercel.app/api/push/daily', timeout_milliseconds := 14000)$$);
