@@ -293,7 +293,7 @@ const photoUrl = (userId, version) => (version ? `/api/photos/${userId}?v=${vers
 
 const SCORING = { top15: 5, bonusTop15: 10, top5: 8, bonusTop5: 20, finalPosition: 8, pronoOr: 80 };
 
-const recomputeTotals = (tx) => tx`update scores set total_score = culture_g_score + pronostics_score + defis_score + blind_points + karaoke_points + pique_points + tortilla_points`;
+const recomputeTotals = (tx) => tx`update scores set total_score = culture_g_score + pronostics_score + defis_score + blind_points + karaoke_points + pique_points + tortilla_points + mini_points`;
 
 const bonusTop5Won = (prono, official) => Boolean(prono.bonus_top5)
   && (official.top15 || []).includes(prono.bonus_top5) && !(official.top5 || []).includes(prono.bonus_top5);
@@ -374,6 +374,7 @@ app.get('/api/edition', wrap(async (req, res) => {
     theme: edition.theme || null,
     pique: PIQUE ? { name: PIQUE.name || 'Ça pique', count: PEPPERS.length, maxPoints: PIQUE_MAX } : null,
     tortilla: TORTILLA ? { name: TORTILLA.name, points: TORTILLA_POINTS } : null,
+    mini: MINI ? { points: MINI.points, cap: MINI.cap } : null,
     pushKey: VAPID ? VAPID.publicKey : null,
     year: YEAR,
     semiFinalists: SEMI,
@@ -1541,12 +1542,356 @@ app.post('/api/tortilla/out', requireAuth, wrap(async (req, res) => {
 }));
 
 // ============================================
+// MINI-JEUX EN DUEL : Puissance 4 et Géo express. Chacun peut défier n'importe quel autre joueur,
+// sur place ou à distance. Pas de connexion instantanée : les téléphones interrogent /api/mini.
+// Table mini_games : status invited → playing → done. Une victoire rapporte edition.mini.points,
+// plafonné à edition.mini.cap par jeu (scores.mini_points).
+// Géo express se joue aussi en solo, pour l'entraînement (table geo_runs, meilleurs scores, sans points).
+// ============================================
+
+const GEO = require('./geo-data');
+const MINI = edition.mini === false ? null : { points: 2, cap: 10, ...(edition.mini || {}) };
+const MINI_KINDS = { p4: 'Puissance 4', geo: 'Géo express' };
+const GEO_TOTAL = 10;
+const GEO_LIMIT_MS = 10000;  // temps pour répondre à une ville
+const GEO_PAUSE_MS = 1300;   // pause entre deux villes (la bonne réponse reste affichée)
+const GEO_MAP_LIMIT_MS = 15000;  // sur la carte, on a un peu plus de temps
+const GEO_MAP_FULL_KM = 15;      // à moins de 15 km : le maximum
+const GEO_MAP_ZERO_KM = 400;     // au-delà de 400 km : rien
+const GEO_MODES = [
+  { key: 'dept', label: 'Départements', hint: 'Une ville, quatre départements : trouve le bon, vite.' },
+  { key: 'carte', label: 'Sur la carte', hint: 'Une ville à placer sur la carte : plus tu es près, plus ça rapporte.' }
+];
+const geoLevel = (v) => (GEO.levels.some(l => l.key === v) ? v : null);
+const geoMode = (v) => (v === 'carte' ? 'carte' : 'dept');
+function geoKm(lat1, lon1, lat2, lon2) {
+  const rad = Math.PI / 180;
+  const h = Math.sin((lat2 - lat1) * rad / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin((lon2 - lon1) * rad / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+const shuffle = (list) => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+// Dix villes du niveau. Les mauvaises réponses viennent de partout (facile), à moitié de la même région
+// (moyen), ou toutes de la même région (difficile).
+function geoBuild(level, mode) {
+  if (mode === 'carte') {
+    return shuffle(GEO.cities[level].filter(c => c.lat !== undefined)).slice(0, GEO_TOTAL)
+      .map(c => ({ city: c.city, code: c.code, lat: c.lat, lon: c.lon }));
+  }
+  const near = { facile: 0, moyen: 2, difficile: 3 }[level];
+  const all = [...GEO.departments.values()];
+  return shuffle(GEO.cities[level]).slice(0, GEO_TOTAL).map(c => {
+    const d = GEO.departments.get(c.code);
+    const same = shuffle(all.filter(x => x.code !== c.code && x.region === d.region)).slice(0, near);
+    const other = shuffle(all.filter(x => x.region !== d.region));
+    const wrong = [...same, ...other].slice(0, 3);
+    return { city: c.city, answer: c.code, choices: shuffle([c.code, ...wrong.map(x => x.code)]) };
+  });
+}
+const geoQuestion = (questions, n) => {
+  const q = questions[n];
+  if (!q) return null;
+  if (!q.choices) return { n, total: questions.length, city: q.city, limitMs: GEO_MAP_LIMIT_MS };
+  return { n, total: questions.length, city: q.city, limitMs: GEO_LIMIT_MS,
+    choices: q.choices.map(code => ({ code, name: GEO.departments.get(code).name })) };
+};
+const geoFresh = () => ({ idx: 0, score: 0, correct: 0, time: 0, qStart: Date.now() + 600, done: false });
+// Une réponse. Départements : 100 points si elle est juste, plus jusqu'à 100 points de vitesse.
+// Sur la carte : jusqu'à 200 points selon la distance (le maximum à moins de 15 km, plus rien au-delà de 400 km).
+// Le temps est compté par le serveur.
+function geoStep(questions, st, n, body) {
+  if (!st || st.done || n !== st.idx) return null;
+  const q = questions[st.idx];
+  const elapsed = Math.max(0, Date.now() - st.qStart);
+  const map = !q.choices;
+  const limit = map ? GEO_MAP_LIMIT_MS : GEO_LIMIT_MS;
+  const inTime = elapsed <= limit + 2500;
+  let correct = false, points = 0, extra;
+  if (map) {
+    const lat = Number(body.lat), lon = Number(body.lon);
+    const placed = inTime && body.lat != null && body.lon != null && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+    const km = placed ? geoKm(lat, lon, q.lat, q.lon) : null;
+    if (placed) points = Math.round(200 * Math.min(1, Math.max(0, 1 - (km - GEO_MAP_FULL_KM) / (GEO_MAP_ZERO_KM - GEO_MAP_FULL_KM))));
+    correct = placed && km <= 50;
+    const d = GEO.departments.get(q.code);
+    extra = { km: placed ? Math.round(km) : null, lat: q.lat, lon: q.lon, dept: d ? `${d.name} (${d.code})` : null };
+  } else {
+    correct = body.code === q.answer && inTime;
+    points = correct ? 100 + Math.round(100 * Math.max(0, 1 - elapsed / limit)) : 0;
+    extra = { answer: q.answer };
+  }
+  const idx = st.idx + 1;
+  const pauseMs = map ? 2600 : GEO_PAUSE_MS;
+  const next = { idx, score: st.score + points, correct: st.correct + (correct ? 1 : 0), time: st.time + Math.min(elapsed, limit), qStart: Date.now() + pauseMs, done: idx >= questions.length };
+  return { next, reply: { correct, ...extra, points, score: next.score, done: next.done, pauseMs, question: next.done ? null : geoQuestion(questions, idx) } };
+}
+
+// ---------- Géo express en solo ----------
+
+const geoBests = async () => sql`
+  select r.user_id, r.mode, r.level, max(r.score) as best from geo_runs r where r.done group by r.user_id, r.mode, r.level`;
+
+app.get('/api/geo', requireAuth, wrap(async (req, res) => {
+  const bests = await geoBests();
+  const users = await sql`select id, pseudo::text as pseudo from users`;
+  const total = new Map();
+  bests.forEach(b => total.set(b.user_id, (total.get(b.user_id) || 0) + Number(b.best)));
+  const ranking = [...total].map(([id, score]) => ({ pseudo: users.find(u => u.id === id)?.pseudo, score, me: id === req.user.id }))
+    .filter(x => x.pseudo).sort((x, y) => y.score - x.score || x.pseudo.localeCompare(y.pseudo));
+  const best = { dept: {}, carte: {} };
+  bests.filter(b => b.user_id === req.user.id).forEach(b => { best[geoMode(b.mode)][b.level] = Number(b.best); });
+  res.json({ modes: GEO_MODES, levels: GEO.levels, total: GEO_TOTAL, max: GEO_TOTAL * 200, best, ranking });
+}));
+
+app.post('/api/geo/start', requireAuth, wrap(async (req, res) => {
+  const level = geoLevel(req.body.level);
+  if (!level) return res.status(400).json({ error: 'Niveau inconnu' });
+  const mode = geoMode(req.body.mode);
+  const questions = geoBuild(level, mode);
+  await sql`delete from geo_runs where user_id = ${req.user.id} and not done`;
+  const [run] = await sql`insert into geo_runs (user_id, mode, level, questions, state) values (${req.user.id}, ${mode}, ${level}, ${sql.json(questions)}, ${sql.json(geoFresh())}) returning id`;
+  res.json({ runId: run.id, mode, level, question: geoQuestion(questions, 0) });
+}));
+
+app.post('/api/geo/answer', requireAuth, wrap(async (req, res) => {
+  const [run] = await sql`select id, mode, level, questions, state from geo_runs where id = ${Number(req.body.runId)} and user_id = ${req.user.id}`;
+  const step = run && geoStep(run.questions, run.state, Number(req.body.n), req.body);
+  if (!step) return res.status(409).json({ error: 'Cette partie est terminée, relance-en une.' });
+  const saved = await sql`update geo_runs set state = ${sql.json(step.next)}, score = ${step.next.score}, done = ${step.next.done}
+    where id = ${run.id} and (state->>'idx')::int = ${run.state.idx} returning id`;
+  if (!saved.length) return res.status(409).json({ error: 'Réponse déjà enregistrée.' });
+  if (step.next.done) {
+    const [{ best }] = await sql`select max(score) as best from geo_runs where user_id = ${req.user.id} and mode = ${run.mode} and level = ${run.level} and done`;
+    step.reply.final = { score: step.next.score, correct: step.next.correct, total: run.questions.length, best: Number(best), record: Number(best) === step.next.score };
+  }
+  res.json(step.reply);
+}));
+
+// ---------- Duels ----------
+
+const miniGet = async (id) => (await sql`
+  select g.*, ua.pseudo::text as a_pseudo, ub.pseudo::text as b_pseudo
+  from mini_games g join users ua on ua.id = g.a_id join users ub on ub.id = g.b_id where g.id = ${id}`)[0] || null;
+const miniOf = (userId) => sql`
+  select g.*, ua.pseudo::text as a_pseudo, ub.pseudo::text as b_pseudo
+  from mini_games g join users ua on ua.id = g.a_id join users ub on ub.id = g.b_id
+  where (g.a_id = ${userId} or g.b_id = ${userId}) and (g.status in ('invited', 'playing') or g.updated_at > now() - interval '12 hours')
+  order by g.id desc limit 60`;
+
+async function recalculateMiniPoints() {
+  if (!MINI) return;
+  await sql.begin(async tx => {
+    await tx`update scores set mini_points =
+      least(${MINI.cap}::int, ${MINI.points}::int * (select count(*) from mini_games g where g.winner_id = scores.user_id and g.status = 'done' and g.kind = 'p4'))::int
+      + least(${MINI.cap}::int, ${MINI.points}::int * (select count(*) from mini_games g where g.winner_id = scores.user_id and g.status = 'done' and g.kind = 'geo'))::int`;
+    await recomputeTotals(tx);
+  });
+}
+async function miniFinish(id, winnerId, result) {
+  const done = await sql`update mini_games set status = 'done', winner_id = ${winnerId}, result = ${result}, updated_at = now() where id = ${id} and status = 'playing' returning id`;
+  if (done.length) await recalculateMiniPoints();
+  return done.length > 0;
+}
+// Invitations sans réponse (10 min) et parties abandonnées par les deux (30 min) : on fait le ménage
+const miniCleanup = () => sql`delete from mini_games where (status = 'invited' and created_at < now() - interval '10 minutes')
+  or (status = 'playing' and updated_at < now() - interval '30 minutes')`;
+
+// Puissance 4 : joueur 1 = a, joueur 2 = b ; `first` dit qui commence ; `moves` = colonnes jouées dans l'ordre
+const p4Turn = (g) => ((g.moves.length + g.first - 1) % 2) + 1;
+function p4Columns(g) {
+  const cols = Array.from({ length: 7 }, () => []);
+  g.moves.forEach((c, i) => cols[c].push(((i + g.first - 1) % 2) + 1));
+  return cols;
+}
+function p4Line(cols) {
+  const at = (c, r) => (c >= 0 && c < 7 && r >= 0 && r < 6 ? cols[c][r] || 0 : 0);
+  for (let c = 0; c < 7; c++) for (let r = 0; r < 6; r++) {
+    const p = at(c, r);
+    if (!p) continue;
+    for (const [dc, dr] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
+      const cells = [0, 1, 2, 3].map(k => [c + dc * k, r + dr * k]);
+      if (cells.every(([x, y]) => at(x, y) === p)) return cells;
+    }
+  }
+  return null;
+}
+
+const CLAIM_AFTER = { p4: 90 * 1000, geo: 5 * 60 * 1000 };
+function miniView(g, meId) {
+  const iAmA = g.a_id === meId;
+  const me = iAmA ? 1 : 2;
+  const idle = Date.now() - new Date(g.updated_at).getTime();
+  const base = {
+    id: g.id, kind: g.kind, status: g.status, opponent: iAmA ? g.b_pseudo : g.a_pseudo, opponentId: iAmA ? g.b_id : g.a_id, result: g.result || null,
+    outcome: g.status !== 'done' ? null : !g.winner_id ? 'draw' : g.winner_id === meId ? 'win' : 'loss'
+  };
+  if (g.kind === 'p4') {
+    const turn = p4Turn(g);
+    return { ...base, me, first: g.first, moves: g.moves, turn, myTurn: g.status === 'playing' && turn === me,
+      line: g.status === 'done' ? p4Line(p4Columns(g)) : null,
+      canClaim: g.status === 'playing' && turn !== me && idle > CLAIM_AFTER.p4 };
+  }
+  const mine = iAmA ? g.a_state : g.b_state;
+  const theirs = iAmA ? g.b_state : g.a_state;
+  const reveal = g.status === 'done' || Boolean(mine?.done);
+  return { ...base, level: g.level, mode: geoMode(g.mode), total: GEO_TOTAL,
+    mine: mine ? { idx: mine.idx, score: mine.score, correct: mine.correct, done: mine.done } : null,
+    theirs: theirs ? { done: theirs.done, started: true, ...(reveal ? { score: theirs.score, correct: theirs.correct } : {}) } : null,
+    canClaim: g.status === 'playing' && Boolean(mine?.done) && !theirs?.done && idle > CLAIM_AFTER.geo };
+}
+
+app.get('/api/mini', requireAuth, wrap(async (req, res) => {
+  if (!MINI) return res.json({ enabled: false });
+  if (crypto.randomInt(20) === 0) await miniCleanup();
+  const me = req.user.id;
+  const rows = await miniOf(me);
+  const fresh = (g) => Date.now() - new Date(g.created_at).getTime() < 10 * 60 * 1000;
+  const show = Number(req.query.show) || 0;
+  const users = await sql`select id, pseudo::text as pseudo, location from users order by pseudo`;
+  const done = await sql`select kind, a_id, b_id, winner_id from mini_games where status = 'done'`;
+  const ranking = {}; const stats = {};
+  for (const kind of Object.keys(MINI_KINDS)) {
+    const tally = new Map();
+    const add = (id, win) => { const t = tally.get(id) || { wins: 0, played: 0 }; t.played++; if (win) t.wins++; tally.set(id, t); };
+    done.filter(g => g.kind === kind).forEach(g => { add(g.a_id, g.winner_id === g.a_id); add(g.b_id, g.winner_id === g.b_id); });
+    ranking[kind] = [...tally].map(([id, t]) => ({ pseudo: users.find(u => u.id === id)?.pseudo, ...t, points: Math.min(MINI.cap, MINI.points * t.wins), me: id === me }))
+      .filter(x => x.pseudo).sort((x, y) => y.wins - x.wins || x.played - y.played || x.pseudo.localeCompare(y.pseudo));
+    const mine = tally.get(me) || { wins: 0, played: 0 };
+    stats[kind] = { ...mine, points: Math.min(MINI.cap, MINI.points * mine.wins) };
+  }
+  res.json({
+    enabled: true, points: MINI.points, cap: MINI.cap, levels: GEO.levels, modes: GEO_MODES,
+    players: users.filter(u => u.id !== me).map(u => ({ id: u.id, pseudo: u.pseudo, away: u.location === 'away' })),
+    invitesIn: rows.filter(g => g.status === 'invited' && g.b_id === me && fresh(g)).map(g => ({ id: g.id, kind: g.kind, from: g.a_pseudo, level: g.level, mode: g.kind === 'geo' ? geoMode(g.mode) : null })),
+    invitesOut: rows.filter(g => g.status === 'invited' && g.a_id === me && fresh(g)).map(g => ({ id: g.id, kind: g.kind, to: g.b_pseudo, toId: g.b_id })),
+    games: rows.filter(g => g.status === 'playing' || (g.status === 'done' && g.id === show)).map(g => miniView(g, me)),
+    history: rows.filter(g => g.status === 'done').slice(0, 12).map(g => { const v = miniView(g, me); return { id: v.id, kind: v.kind, opponent: v.opponent, outcome: v.outcome, result: v.result, mode: v.mode || null, level: v.level || null }; }),
+    stats, ranking
+  });
+}));
+
+app.post('/api/mini/challenge', requireAuth, wrap(async (req, res) => {
+  if (!MINI) return res.status(404).json({ error: 'Pas de mini-jeux' });
+  const kind = MINI_KINDS[req.body.kind] ? req.body.kind : null;
+  const level = kind === 'geo' ? geoLevel(req.body.level) : null;
+  const mode = kind === 'geo' ? geoMode(req.body.mode) : null;
+  if (!kind || (kind === 'geo' && !level)) return res.status(400).json({ error: 'Défi invalide' });
+  const [target] = await sql`select id, pseudo::text as pseudo from users where id = ${Number(req.body.userId)}`;
+  if (!target || target.id === req.user.id) return res.status(400).json({ error: 'Choisis un autre joueur.' });
+  await miniCleanup();
+  const open = await sql`select id, a_id, b_id, status from mini_games where kind = ${kind} and status in ('invited', 'playing') and (a_id = ${req.user.id} or b_id = ${req.user.id})`;
+  if (open.some(g => g.a_id === target.id || g.b_id === target.id)) return res.status(409).json({ error: `Un défi est déjà en cours avec ${target.pseudo}.` });
+  if (open.filter(g => g.status === 'invited' && g.a_id === req.user.id).length >= 3) return res.status(409).json({ error: 'Tu as déjà trois défis en attente : laisse-leur le temps de répondre.' });
+  const [game] = await sql`insert into mini_games (kind, a_id, b_id, level, mode, first) values (${kind}, ${req.user.id}, ${target.id}, ${level}, ${mode}, ${crypto.randomInt(2) + 1}) returning id`;
+  const subs = await sql`select endpoint, p256dh, auth, user_id from push_subs where user_id = ${target.id}`;
+  pushSend(subs, { tag: `mini-${game.id}`, url: `/app.html#${kind}`, title: `🎯 ${req.user.pseudo} te défie`, body: `Un duel de ${MINI_KINDS[kind]} t'attend : accepte-le dans l'appli.` }).catch(() => {});
+  res.json({ success: true, id: game.id, message: `Défi envoyé à ${target.pseudo}.` });
+}));
+
+app.post('/api/mini/respond', requireAuth, wrap(async (req, res) => {
+  const g = await miniGet(Number(req.body.id));
+  if (!g || g.b_id !== req.user.id || g.status !== 'invited') return res.status(409).json({ error: 'Ce défi n\'est plus d\'actualité.' });
+  if (req.body.accept !== true) {
+    await sql`delete from mini_games where id = ${g.id} and status = 'invited'`;
+    return res.json({ success: true, declined: true });
+  }
+  const busy = await sql`select a_id, b_id from mini_games where kind = ${g.kind} and status = 'playing' and (a_id in (${g.a_id}, ${g.b_id}) or b_id in (${g.a_id}, ${g.b_id}))`;
+  if (busy.some(x => x.a_id === req.user.id || x.b_id === req.user.id)) return res.status(409).json({ error: `Termine d'abord ta partie de ${MINI_KINDS[g.kind]} en cours.` });
+  if (busy.length) return res.status(409).json({ error: `${g.a_pseudo} est déjà en pleine partie : réessaie dans un instant.` });
+  const questions = g.kind === 'geo' ? geoBuild(g.level, geoMode(g.mode)) : null;
+  const ok = await sql`update mini_games set status = 'playing', questions = ${questions ? sql.json(questions) : null}, updated_at = now() where id = ${g.id} and status = 'invited' returning id`;
+  if (!ok.length) return res.status(409).json({ error: 'Ce défi n\'est plus d\'actualité.' });
+  const subs = await sql`select endpoint, p256dh, auth, user_id from push_subs where user_id = ${g.a_id}`;
+  pushSend(subs, { tag: `mini-${g.id}`, url: `/app.html#${g.kind}`, title: `🎯 ${req.user.pseudo} relève le défi`, body: `Votre duel de ${MINI_KINDS[g.kind]} commence.` }).catch(() => {});
+  res.json({ success: true, id: g.id });
+}));
+
+app.post('/api/mini/cancel', requireAuth, wrap(async (req, res) => {
+  await sql`delete from mini_games where id = ${Number(req.body.id)} and a_id = ${req.user.id} and status = 'invited'`;
+  res.json({ success: true });
+}));
+
+app.post('/api/mini/p4/move', requireAuth, wrap(async (req, res) => {
+  const g = await miniGet(Number(req.body.id));
+  const col = Number(req.body.col);
+  if (!g || g.kind !== 'p4' || g.status !== 'playing' || (g.a_id !== req.user.id && g.b_id !== req.user.id)) return res.status(409).json({ error: 'Cette partie est terminée.' });
+  const me = g.a_id === req.user.id ? 1 : 2;
+  if (p4Turn(g) !== me) return res.status(409).json({ error: 'Ce n\'est pas ton tour.' });
+  const cols = p4Columns(g);
+  if (!Number.isInteger(col) || col < 0 || col > 6 || cols[col].length >= 6) return res.status(400).json({ error: 'Cette colonne est pleine.' });
+  const moves = [...g.moves, col];
+  const saved = await sql`update mini_games set moves = ${sql.json(moves)}, updated_at = now() where id = ${g.id} and status = 'playing' and jsonb_array_length(moves) = ${g.moves.length} returning id`;
+  if (!saved.length) return res.status(409).json({ error: 'Coup déjà joué.' });
+  const after = { ...g, moves };
+  if (p4Line(p4Columns(after))) await miniFinish(g.id, req.user.id, 'win');
+  else if (moves.length >= 42) await miniFinish(g.id, null, 'draw');
+  res.json({ game: miniView(await miniGet(g.id), req.user.id) });
+}));
+
+// Abandonner (l'autre gagne), ou réclamer la victoire quand l'adversaire ne joue plus
+app.post('/api/mini/forfeit', requireAuth, wrap(async (req, res) => {
+  const g = await miniGet(Number(req.body.id));
+  if (!g || g.status !== 'playing' || (g.a_id !== req.user.id && g.b_id !== req.user.id)) return res.status(409).json({ error: 'Cette partie est terminée.' });
+  await miniFinish(g.id, g.a_id === req.user.id ? g.b_id : g.a_id, 'forfeit');
+  res.json({ success: true });
+}));
+app.post('/api/mini/claim', requireAuth, wrap(async (req, res) => {
+  const g = await miniGet(Number(req.body.id));
+  if (!g || (g.a_id !== req.user.id && g.b_id !== req.user.id) || !miniView(g, req.user.id).canClaim) return res.status(409).json({ error: 'Ton adversaire a encore un peu de temps.' });
+  await miniFinish(g.id, req.user.id, 'timeout');
+  res.json({ success: true });
+}));
+
+// Géo express en duel : les mêmes dix villes pour les deux, chacun à son rythme
+// Les deux ont fini : meilleur score ; à égalité, le plus rapide ; sinon match nul
+async function geoDuelSettle(id) {
+  const g = await miniGet(id);
+  const a = g && g.a_state, b = g && g.b_state;
+  if (!g || g.status !== 'playing' || !a?.done || !b?.done) return;
+  const winner = a.score !== b.score ? (a.score > b.score ? g.a_id : g.b_id) : a.time !== b.time ? (a.time < b.time ? g.a_id : g.b_id) : null;
+  await miniFinish(g.id, winner, winner ? 'win' : 'draw');
+}
+
+// Commencer ses dix villes, ou les reprendre après avoir quitté l'écran : la ville qui était affichée est alors perdue
+app.post('/api/mini/geo/start', requireAuth, wrap(async (req, res) => {
+  const g = await miniGet(Number(req.body.id));
+  if (!g || g.kind !== 'geo' || g.status !== 'playing' || (g.a_id !== req.user.id && g.b_id !== req.user.id)) return res.status(409).json({ error: 'Ce duel est terminé.' });
+  const col = g.a_id === req.user.id ? 'a_state' : 'b_state';
+  const st = g[col];
+  if (st?.done) return res.status(409).json({ error: 'Tu as déjà joué tes dix villes.' });
+  let next = geoFresh();
+  if (st) {
+    const seen = Date.now() > st.qStart + 1500;
+    next = seen ? geoStep(g.questions, st, st.idx, {}).next : { ...st };
+    next.qStart = Date.now() + 600;
+  }
+  await sql`update mini_games set ${sql(col)} = ${sql.json(next)}, updated_at = now() where id = ${g.id} and status = 'playing'`;
+  if (next.done) await geoDuelSettle(g.id);
+  res.json({ id: g.id, level: g.level, mode: geoMode(g.mode), score: next.score, done: next.done, question: next.done ? null : geoQuestion(g.questions, next.idx) });
+}));
+
+app.post('/api/mini/geo/answer', requireAuth, wrap(async (req, res) => {
+  const g = await miniGet(Number(req.body.id));
+  if (!g || g.kind !== 'geo' || g.status !== 'playing' || (g.a_id !== req.user.id && g.b_id !== req.user.id)) return res.status(409).json({ error: 'Ce duel est terminé.' });
+  const col = g.a_id === req.user.id ? 'a_state' : 'b_state';
+  const step = geoStep(g.questions, g[col], Number(req.body.n), req.body);
+  if (!step) return res.status(409).json({ error: 'Réponse déjà enregistrée.' });
+  const saved = await sql`update mini_games set ${sql(col)} = ${sql.json(step.next)}, updated_at = now() where id = ${g.id} and status = 'playing' and (${sql(col)}->>'idx')::int = ${g[col].idx} returning id`;
+  if (!saved.length) return res.status(409).json({ error: 'Réponse déjà enregistrée.' });
+  if (step.next.done) {
+    await geoDuelSettle(g.id);
+    step.reply.final = { score: step.next.score, correct: step.next.correct, total: g.questions.length };
+  }
+  res.json(step.reply);
+}));
+
+// ============================================
 // ROUTES : CLASSEMENT
 // ============================================
 
 app.get('/api/leaderboard', requireAuth, wrap(async (req, res) => {
   res.json(await sql`
-    select u.pseudo::text as pseudo, u.location, u.team, s.user_id, s.culture_g_score, s.pronostics_score, s.defis_score, s.blind_points, s.karaoke_points, s.pique_points, s.tortilla_points, s.total_score
+    select u.pseudo::text as pseudo, u.location, u.team, s.user_id, s.culture_g_score, s.pronostics_score, s.defis_score, s.blind_points, s.karaoke_points, s.pique_points, s.tortilla_points, s.mini_points, s.total_score
     from scores s join users u on s.user_id = u.id
     order by s.total_score desc, u.pseudo asc`);
 }));
@@ -1948,7 +2293,8 @@ admin.post('/tortilla', wrap(async (req, res) => {
 // Les comptes, les photos de costume et les résultats officiels ne sont jamais touchés ici.
 const RESET_GAMES = {
   pronostics: 'Les pronostics', culture: 'La Culture G', blind: 'Le blind test', karaoke: 'Miss Karaoké',
-  ...(PIQUE ? { pique: PIQUE.name || 'Ça pique' } : {}), ...(TORTILLA ? { tortilla: TORTILLA.name } : {}), costume: 'Les votes du costume'
+  ...(PIQUE ? { pique: PIQUE.name || 'Ça pique' } : {}), ...(TORTILLA ? { tortilla: TORTILLA.name } : {}),
+  ...(MINI ? { mini: 'Les mini-jeux' } : {}), costume: 'Les votes du costume'
 };
 async function resetGames(games) {
   const official = await getOfficial();
@@ -1969,6 +2315,7 @@ async function resetGames(games) {
         await tx`update official_results set pique = ${tx.json({ status: 'idle', startedAt: null, nextAt: null, min: st.min, max: st.max })} where id = 1`;
         await tx`update scores set pique_points = 0`;
       }
+      if (g === 'mini') { await tx`delete from mini_games`; await tx`delete from geo_runs`; await tx`update scores set mini_points = 0`; }
       if (g === 'tortilla') {
         const st = tortillaState(official);
         await tx`delete from tortilla_duels`;
@@ -2004,13 +2351,15 @@ admin.post('/users/:id/reset', wrap(async (req, res) => {
     await tx`delete from costume_votes where voter_id = ${id} or voted_for = ${id}`;
     await tx`delete from pique_draws where user_id = ${id}`;
     await tx`delete from tortilla_duels where a_id = ${id} or b_id = ${id}`;
+    await tx`delete from mini_games where a_id = ${id} or b_id = ${id}`;
+    await tx`delete from geo_runs where user_id = ${id}`;
     await tx`delete from karaoke_votes where voter_id = ${id}`;
     // Karaoké : il disparaît des passages où il a chanté ; un passage sans plus personne est supprimé
     await tx`update karaoke_rounds set singers = coalesce((select jsonb_agg(x) from jsonb_array_elements(singers) x where x->>'id' is distinct from ${String(id)}), '[]'::jsonb)
       where exists (select 1 from jsonb_array_elements(singers) x where x->>'id' = ${String(id)})`;
     await tx`delete from karaoke_rounds where jsonb_array_length(singers) = 0`;
     await tx`update scores set quiz_score = 0, quiz_correct = 0, culture_g_score = 0, culture_g_correct = 0, pronostics_score = 0,
-      defis_score = 0, blind_points = 0, blind_score = 0, karaoke_points = 0, pique_points = 0, tortilla_points = 0, total_score = 0 where user_id = ${id}`;
+      defis_score = 0, blind_points = 0, blind_score = 0, karaoke_points = 0, pique_points = 0, tortilla_points = 0, mini_points = 0, total_score = 0 where user_id = ${id}`;
   });
   await recalculateCultureGPoints();
   await recalculateCostumePoints();
@@ -2018,6 +2367,7 @@ admin.post('/users/:id/reset', wrap(async (req, res) => {
   await recalculateKaraokePoints();
   if (PIQUE) await piqueAfterChange();
   if (TORTILLA) await recalculateTortillaPoints();
+  await recalculateMiniPoints();
   await rearmDraws();
   res.json({ success: true, message: `${user.pseudo} repart de zéro.` });
 }));
@@ -2199,6 +2549,7 @@ admin.delete('/users/:id', wrap(async (req, res) => {
   await recalculateKaraokePoints();
   if (PIQUE) await piqueAfterChange();
   if (TORTILLA) await recalculateTortillaPoints();
+  await recalculateMiniPoints();
   await rearmDraws();
   res.json({ success: true, message: `Joueur "${user.pseudo}" supprimé` });
 }));
@@ -2277,7 +2628,9 @@ admin.post('/reset-all-data', wrap(async (req, res) => {
     await tx`delete from costume_photos`;
     await tx`update users set costume_photo_public = false`;
     await tx`update scores set quiz_score = 0, quiz_correct = 0, culture_g_score = 0, culture_g_correct = 0,
-      pronostics_score = 0, defis_score = 0, blind_points = 0, karaoke_points = 0, pique_points = 0, tortilla_points = 0, total_score = 0`;
+      pronostics_score = 0, defis_score = 0, blind_points = 0, karaoke_points = 0, pique_points = 0, tortilla_points = 0, mini_points = 0, total_score = 0`;
+    await tx`delete from mini_games`;
+    await tx`delete from geo_runs`;
     await tx`delete from tortilla_duels`;
     await tx`update users set tortilla_out = false`;
     await tx`update official_results set tortilla = null where id = 1`;

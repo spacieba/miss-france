@@ -390,6 +390,9 @@ const pique = {
 // `interval` : délai (en minutes) entre un duel validé et le tirage suivant ; réglable depuis la télécommande.
 const tortilla = { name: 'Tortilla challenge', points: 7, interval: { min: 15, max: 30 } };
 
+// Mini-jeux en duel (Puissance 4, Géo express) : points par victoire, plafonnés par jeu
+const mini = { points: 2, cap: 10 };
+
 module.exports = {
   year: 2027,                          // Titre décerné : Miss France 2027
   electionDate: '2026-12-12',          // Date de la soirée
@@ -423,5 +426,6 @@ module.exports = {
   cultureGQuestions,
   blindTests: [blindTest, blindTest2],  // joués l'un après l'autre, chacun avec son podium
   pique,
-  tortilla
+  tortilla,
+  mini
 };

@@ -90,7 +90,7 @@ async function renderTab() {
         box.innerHTML = renderBoard(rows, {
             value: r => r[key] || 0,
             isMe: r => me(r.user_id),
-            detail: pronos ? null : r => `Pronos ${r.pronostics_score} · Culture G ${r.culture_g_score || 0} · Blind test ${r.blind_points || 0} · Karaoké ${r.karaoke_points || 0}${App.edition.pique ? ` · Piments ${r.pique_points || 0}` : ''}${App.edition.tortilla ? ` · Tortilla ${r.tortilla_points || 0}` : ''} · Costume ${r.defis_score}`
+            detail: pronos ? null : r => `Pronos ${r.pronostics_score} · Culture G ${r.culture_g_score || 0} · Blind test ${r.blind_points || 0} · Karaoké ${r.karaoke_points || 0}${App.edition.pique ? ` · Piments ${r.pique_points || 0}` : ''}${App.edition.tortilla ? ` · Tortilla ${r.tortilla_points || 0}` : ''}${App.edition.mini ? ` · Mini-jeux ${r.mini_points || 0}` : ''} · Costume ${r.defis_score}`
         }) + `<p class="hint" style="margin-top: 12px;">${t === 'home' ? `Uniquement les joueurs présents à ${escapeHtml(placeName())}.` : 'Tous les joueurs, sur place et à distance.'} ${pronos ? 'Points des pronostics uniquement.' : 'Toutes les épreuves comptent.'}</p>`;
     } else if (t === 'culture') {
         Board.culture = await api('/api/culture-g/leaderboard');
@@ -120,6 +120,23 @@ async function renderTab() {
             detail: r => (r.level ? `${r.level} piment${r.level > 1 ? 's' : ''} sur ${(data.peppers || []).length}` : 'Pas encore de piment réussi')
         }) : '<p class="empty">Le classement des piments s\'affiche après le premier tirage au sort.</p>')
             + '<p class="hint" style="margin-top: 12px;">Chaque piment réussi rapporte ses points, directement au classement général.</p>';
+    } else if (t === 'mini') {
+        const data = await api('/api/mini');
+        const byName = new Map();
+        for (const kind of ['p4', 'geo']) {
+            for (const x of ((data.ranking || {})[kind] || [])) {
+                const row = byName.get(x.pseudo) || { pseudo: x.pseudo, me: x.me, points: 0, p4: 0, geo: 0 };
+                row.points += x.points; row[kind] = x.wins;
+                byName.set(x.pseudo, row);
+            }
+        }
+        const rows = [...byName.values()].sort((a, b) => b.points - a.points || (b.p4 + b.geo) - (a.p4 + a.geo) || a.pseudo.localeCompare(b.pseudo));
+        box.innerHTML = (rows.length ? renderBoard(rows, {
+            value: r => r.points,
+            isMe: r => r.me,
+            detail: r => `Puissance 4 : ${r.p4} victoire${r.p4 > 1 ? 's' : ''} · Géo express : ${r.geo} victoire${r.geo > 1 ? 's' : ''}`
+        }) : '<p class="empty">Le classement des mini-jeux s\'affiche après le premier duel.</p>')
+            + `<p class="hint" style="margin-top: 12px;">Chaque duel gagné rapporte ${data.points || 2} points au classement général, dans la limite de ${data.cap || 10} points par jeu.</p>`;
     } else if (t === 'tortilla') {
         const data = await api('/api/tortilla');
         const rows = data.ranking || [];
@@ -155,6 +172,7 @@ async function loadLeaderboard() {
     document.querySelectorAll('[data-lb="blind"], [data-lb="karaoke"]').forEach(b => { b.hidden = away; });
     document.querySelectorAll('[data-lb="pique"]').forEach(b => { b.hidden = away || !App.edition.pique; });
     document.querySelectorAll('[data-lb="tortilla"]').forEach(b => { b.hidden = away || !App.edition.tortilla; });
+    document.querySelectorAll('[data-lb="mini"]').forEach(b => { b.hidden = !App.edition.mini; });
     if (away && (Board.tab === 'blind' || Board.tab === 'karaoke' || Board.tab === 'pique' || Board.tab === 'tortilla')) {
         Board.tab = 'total';
         document.querySelectorAll('.lb-tab').forEach(x => x.classList.toggle('active', x.dataset.lb === 'total'));

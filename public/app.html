@@ -44,6 +44,9 @@
     <button type="button" class="blind-banner tt-banner" id="tortilla-banner" data-go="tortilla" hidden>
         <span class="blind-dot" aria-hidden="true"></span><span id="tortilla-banner-text">Tortilla challenge : duel</span><span class="blind-banner-go">Voir</span>
     </button>
+    <button type="button" class="blind-banner tt-banner" id="mini-banner" data-go="p4" hidden>
+        <span class="blind-dot" aria-hidden="true"></span><span id="mini-banner-text">Un défi t'attend</span><span class="blind-banner-go" id="mini-banner-go">Voir</span>
+    </button>
     <button type="button" class="blind-banner" id="karaoke-banner" data-go="karaoke" hidden>
         <span class="blind-dot" aria-hidden="true"></span><span id="karaoke-banner-text">Miss Karaoké : vote en cours</span><span class="blind-banner-go">Voter</span>
     </button>
@@ -274,6 +277,24 @@
             <div id="tortilla-body"></div>
         </section>
 
+        <!-- PUISSANCE 4 : en duel, contre n'importe quel joueur -->
+        <section id="p4" class="section" aria-labelledby="p4-title">
+            <div class="page-head">
+                <div class="page-head-row"><p class="kicker blue" id="p4-kicker">Duel à deux</p><p class="kicker">Mes duels · <span id="p4-score">0 pt</span></p></div>
+                <h1 class="headline" id="p4-title">Puissance <em>4</em></h1>
+            </div>
+            <div id="p4-body"></div>
+        </section>
+
+        <!-- GÉO EXPRESS : dix villes, en solo ou en duel -->
+        <section id="geo" class="section" aria-labelledby="geo-title">
+            <div class="page-head">
+                <div class="page-head-row"><p class="kicker blue" id="geo-kicker">Dix villes</p><p class="kicker">Mes duels · <span id="geo-score">0 pt</span></p></div>
+                <h1 class="headline" id="geo-title">Géo<br><em>express</em></h1>
+            </div>
+            <div id="geo-body"></div>
+        </section>
+
         <!-- COSTUME -->
         <section id="costume" class="section" aria-labelledby="costume-title">
             <div class="page-head">
@@ -312,6 +333,7 @@
                 <button type="button" class="lb-tab" data-lb="karaoke">Karaoké</button>
                 <button type="button" class="lb-tab" data-lb="pique" hidden>Ça pique</button>
                 <button type="button" class="lb-tab" data-lb="tortilla" hidden>Tortilla</button>
+                <button type="button" class="lb-tab" data-lb="mini" hidden>Mini-jeux</button>
                 <button type="button" class="lb-tab" data-lb="costume">Costume</button>
             </div>
             <div class="lb-where" id="lb-mode" role="group" aria-label="Épreuves prises en compte">
@@ -348,6 +370,7 @@
                 <li><span>Miss Karaoké (3 meilleures notes du public) · sur place</span><strong>15 · 10 · 5</strong></li>
                 <li id="rules-pique" hidden><span>Ça pique : chaque piment réussi, du n° 1 au n° <span class="pique-count">8</span> · sur place, par tirage au sort</span><strong id="rules-pique-pts">2 à 12</strong></li>
                 <li id="rules-tortilla" hidden><span>Tortilla challenge : chaque duel gagné · sur place, par tirage au sort</span><strong id="rules-tortilla-pts">7 pts</strong></li>
+                <li id="rules-mini" hidden><span>Puissance 4 et Géo express : chaque duel gagné · ouvert à tous, même à distance</span><strong id="rules-mini-pts">2 pts</strong></li>
                 <li><span>Meilleur costume (3 plus votés)</span><strong>30 · 20 · 10</strong></li>
             </ul>
             <div class="rules-total"><span class="kicker" id="rules-max-label">Maximum possible</span><span class="serif"><span class="rules-max">310</span> pts</span></div>
@@ -433,6 +456,8 @@
     <script src="karaoke.js"></script>
     <script src="pique.js"></script>
     <script src="tortilla.js"></script>
+    <script src="mini.js"></script>
+    <script src="geo.js"></script>
     <script src="costume.js"></script>
     <script src="leaderboard.js"></script>
     <script src="admin.js"></script>

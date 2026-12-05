@@ -213,6 +213,8 @@ function go(section, { push = true } = {}) {
     if (typeof updateKaraokeBanner === 'function') updateKaraokeBanner();
     if (typeof updatePiqueBanner === 'function') updatePiqueBanner();
     if (typeof updateTortillaBanner === 'function') updateTortillaBanner();
+    if (typeof updateMiniBanner === 'function') updateMiniBanner();
+    if (section !== 'geo' && typeof geoLeave === 'function') geoLeave();
     const loader = App.loaders[section];
     if (!loader) return;
     // Un raté passager (serveur lent, réseau qui saute) : on retente une fois sans rien dire
@@ -309,6 +311,7 @@ async function loadUne() {
     $('replay-reveal').hidden = step === 0;
 
     const top15Count = pronos?.top15?.length || 0;
+    const miniPts = (kind) => (typeof Mini !== 'undefined' && Mini.data && Mini.data.stats ? Mini.data.stats[kind].points : null);
     const items = [
         { go: 'candidates', title: 'Les candidates', sub: `${App.candidates.length} portraits : photos et biographies`, pts: null },
         { go: 'pronostics', title: 'Les pronostics', sub: step >= 1 ? 'Résultats en cours' : (top15Count ? `Top ${SEMI()} : ${top15Count}/${SEMI()}${pronos.prono_or ? ' · prono d\'or choisi' : ''}` : 'Pas encore commencé'), pts: s.pronostics_score },
@@ -317,6 +320,10 @@ async function loadUne() {
         ...(isAway() ? [] : [{ go: 'karaoke', title: 'Miss Karaoké', sub: `On chante, le public note · à ${placeName()}`, pts: s.karaoke_points }]),
         ...(isAway() || !App.edition.pique ? [] : [{ go: 'pique', title: App.edition.pique.name, sub: `${App.edition.pique.count} piments de plus en plus forts · tirage au sort`, pts: s.pique_points }]),
         ...(isAway() || !App.edition.tortilla ? [] : [{ go: 'tortilla', title: App.edition.tortilla.name, sub: `Duels tirés au sort · ${App.edition.tortilla.points} pts la victoire`, pts: s.tortilla_points }]),
+        ...(!App.edition.mini ? [] : [
+            { go: 'p4', title: 'Puissance 4', sub: `Défie qui tu veux, même à distance · ${App.edition.mini.points} pts la victoire`, pts: miniPts('p4') },
+            { go: 'geo', title: 'Géo express', sub: 'Dix villes à situer · en solo ou en duel', pts: miniPts('geo') }
+        ]),
         { go: 'costume', title: 'Le meilleur costume', sub: myPhoto.photo ? (myPhoto.isPublic ? 'Mon look est en ligne' : 'Mon look est privé') : 'Poster mon look', pts: s.defis_score },
         { go: 'leaderboard', title: 'Le palmarès', sub: 'Le classement du comité', pts: null }
     ];
@@ -429,7 +436,11 @@ async function loadEdition() {
     document.querySelectorAll('.edition-year').forEach(el => { el.textContent = e.year; });
     const semi = Number(e.semiFinalists) || 15;
     document.querySelectorAll('.semi-n').forEach(el => { el.textContent = semi; });
-    document.querySelectorAll('.rules-max').forEach(el => { el.textContent = semi * 5 + 280 + (e.pique ? e.pique.maxPoints : 0); });
+    document.querySelectorAll('.rules-max').forEach(el => { el.textContent = semi * 5 + 280 + (e.pique ? e.pique.maxPoints : 0) + (e.mini ? e.mini.cap * 2 : 0); });
+    if (e.mini) {
+        $('rules-mini').hidden = false;
+        $('rules-mini-pts').textContent = `${e.mini.points} pts · ${e.mini.cap} max par jeu`;
+    }
     if (e.pique) {
         document.querySelectorAll('.pique-count').forEach(el => { el.textContent = e.pique.count; });
         $('rules-pique').hidden = false;

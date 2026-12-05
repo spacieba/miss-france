@@ -241,6 +241,7 @@ const RESET_GAMES = () => [
     ['pronostics', 'Les pronostics'], ['culture', 'La Culture G'], ['blind', 'Le blind test'], ['karaoke', 'Miss Karaoké'],
     ...(App.edition.pique ? [['pique', App.edition.pique.name]] : []),
     ...(App.edition.tortilla ? [['tortilla', App.edition.tortilla.name]] : []),
+    ...(App.edition.mini ? [['mini', 'Les mini-jeux (Puissance 4, Géo express)']] : []),
     ['costume', 'Les votes du costume (les photos restent)']
 ];
 async function adminResetGame(game) {

@@ -1051,3 +1051,77 @@ a:hover { color: var(--ink); }
 .pq-announce.tt-announce .reveal-flash .live, .pq-announce.tt-announce .reveal-gain.win { background: var(--blue); }
 .pq-announce.tt-announce .reveal-title em { color: var(--blue); }
 #admin-reset-games .select { width: 100%; }
+
+/* ============================================================
+   Mini-jeux en duel : Puissance 4 et Géo express
+   ============================================================ */
+.mini-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.mini-invite { margin: 0 0 16px; padding: 16px; border: 1.5px solid var(--blue); background: var(--blue-soft); animation: riseIn 0.4s both; }
+.mini-invite-who { margin: 6px 0 14px; font-family: var(--serif); font-size: 26px; line-height: 1.05; }
+.mini-invite-who em { font-style: italic; color: var(--blue); }
+.mini-invite-who small { display: block; margin-top: 8px; font-family: var(--sans); font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-2); }
+.mini-sent { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mini-sent .btn-link { flex-shrink: 0; }
+.mini-players li { align-items: center; }
+.mini-players .btn-sm { min-height: 36px; }
+
+.p4-players { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.p4-who { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-family: var(--serif); font-size: 26px; line-height: 1.1; opacity: 0.4; transition: opacity 0.25s; overflow-wrap: anywhere; }
+.p4-who.on { opacity: 1; }
+.p4-dot { flex-shrink: 0; width: 18px; height: 18px; border-radius: 50%; }
+.p4-dot.p1, .p4-cell.p1::after { background: var(--blue); }
+.p4-dot.p2, .p4-cell.p2::after { background: #D9A441; }
+.p4-status { min-height: 21px; margin: 0 0 12px; font-size: 14px; color: var(--ink-2); }
+.p4-status.mine { color: var(--blue); font-weight: 600; }
+.p4-board { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); max-width: 440px; margin: 0 auto 16px; padding: 8px; background: var(--ink); border-radius: 10px; overflow: hidden; touch-action: manipulation; }
+.p4-col { display: block; padding: 0; border: 0; border-radius: 6px; background: transparent; }
+.p4-col:disabled { cursor: default; }
+.p4-col:focus-visible { outline: 2px solid var(--paper); outline-offset: -2px; }
+@media (hover: hover) { .p4-board.my-turn .p4-col:not(:disabled):hover { background: rgba(247, 242, 238, 0.14); } }
+.p4-board.my-turn .p4-col:not(:disabled):active { background: rgba(247, 242, 238, 0.22); }
+.p4-cell { position: relative; display: block; aspect-ratio: 1; margin: 3px; border-radius: 50%; background: var(--paper); }
+.p4-cell::after { content: ''; position: absolute; inset: 0; border-radius: 50%; opacity: 0; }
+.p4-cell.p1::after, .p4-cell.p2::after { opacity: 1; box-shadow: inset 0 0 0 4px rgba(255, 255, 255, 0.24), inset 0 -4px 0 rgba(0, 0, 0, 0.16); }
+.p4-cell.last::after { box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 6px rgba(20, 18, 26, 0.35); }
+.p4-cell.drop::after { animation: p4Drop 0.5s cubic-bezier(0.35, 0, 0.75, 1) both; }
+@keyframes p4Drop { from { transform: translateY(calc(var(--fall, 6) * -125%)); } 68% { transform: translateY(0); } 82% { transform: translateY(-9%); } to { transform: none; } }
+.p4-board.over .p4-cell:not(.win)::after { opacity: 0.4; }
+.p4-cell.win::after { animation: p4Win 0.8s ease-in-out infinite alternate; }
+@keyframes p4Win { from { transform: scale(1); } to { transform: scale(0.82); } }
+
+#geo.playing .page-head { display: none; }
+.geo-modes { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.geo-mode-hint { margin-bottom: 14px; }
+.geo-levels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+.geo-levels .where-btn { padding: 12px 10px; }
+.geo-levels .where-btn .serif { font-size: 22px; }
+.geo-levels .where-btn .small { font-size: 11.5px; }
+.geo-levels .geo-best { margin-top: auto; padding-top: 6px; font-weight: 700; color: inherit; }
+.geo-top { display: flex; justify-content: space-between; gap: 12px; }
+.geo-timer { height: 6px; margin: 10px 0 18px; background: var(--paper-3); overflow: hidden; }
+.geo-timer i { display: block; height: 100%; background: var(--blue); transform-origin: left center; }
+.geo-timer i.hurry { background: var(--error); }
+.geo-city { margin: 4px 0 16px; font-family: var(--serif); font-weight: 400; font-size: clamp(36px, 11vw, 58px); line-height: 0.95; letter-spacing: -0.02em; overflow-wrap: anywhere; animation: riseIn 0.35s both; }
+.geo-city em { font-style: italic; color: var(--blue); }
+.geo-choices { display: grid; gap: 10px; }
+.geo-choice { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 56px; padding: 6px 16px; border: 1.5px solid var(--ink); background: transparent; color: var(--ink); font-size: 16px; font-weight: 600; text-align: left; transition: background 0.15s, color 0.15s; }
+.geo-choice small { font-family: var(--serif); font-size: 24px; font-weight: 400; line-height: 1; color: var(--ink-3); }
+.geo-choice.picked { background: var(--ink); color: var(--paper); }
+.geo-choice.right { background: var(--success); border-color: var(--success); color: #fff; }
+.geo-choice.wrong { background: var(--error); border-color: var(--error); color: #fff; }
+.geo-choice.picked small, .geo-choice.right small, .geo-choice.wrong small { color: inherit; }
+.geo-choice:disabled { opacity: 1; cursor: default; }
+.geo-choice:disabled:not(.right):not(.wrong):not(.picked) { opacity: 0.45; }
+.geo-feedback { min-height: 22px; margin: 14px 0 6px; font-size: 15px; }
+.geo-feedback.ok { color: var(--success); }
+.geo-feedback.ko { color: var(--error); }
+.geo-map-wrap { max-width: min(100%, 56vh); margin: 0 auto 12px; background: var(--blue-soft); }
+.geo-map { display: block; width: 100%; height: auto; cursor: crosshair; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.geo-map .land { fill: var(--paper); stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; }
+.geo-pin .dot { stroke: #fff; stroke-width: 6; }
+.geo-pin.guess .dot { fill: var(--blue); }
+.geo-pin.guess .halo { fill: rgba(31, 63, 191, 0.2); }
+.geo-pin.truth .dot { fill: var(--success); }
+.geo-pin.truth .halo { fill: rgba(30, 122, 76, 0.25); }
+.geo-line { stroke: var(--ink); stroke-width: 4; stroke-dasharray: 12 10; }
+@media (prefers-reduced-motion: reduce) { .p4-cell.drop::after, .p4-cell.win::after { animation: none; } }

@@ -105,8 +105,15 @@ Il n'y a pas de minuteur sur Vercel : le tirage est fait par la première requê
 Rubrique **Tortilla challenge** (`public/tortilla.js`), même mécanique que Ça pique : l'admin démarre, l'appli tire deux personnes sur place au sort de temps en temps (réglages dans `tortilla` du fichier d'édition). De l'eau plein la bouche, un chifoumi, une claque de tortilla : celui qui rit a perdu. L'admin désigne le vainqueur (`points`, 7 en 2027) ou un match nul. Un duel n'est jamais tiré pendant qu'un piment est en cours, et inversement.
 État dans `official_results.tortilla`, duels dans `tortilla_duels`, points dans `scores.tortilla_points`. Schéma : `db/2026-12-tortilla.sql`. Les tirages passent par le même cron que Ça pique (`/api/pique/tick`).
 
+#### Mini-jeux en duel : Puissance 4 et Géo express
+Ouverts à tout le monde, sur place comme à distance : chacun peut défier n'importe quel autre joueur (`public/mini.js` pour les défis et le Puissance 4, `public/geo.js` pour Géo express). Le joueur défié accepte ou refuse ; une victoire rapporte `mini.points`, plafonné à `mini.cap` par jeu (fichier d'édition).
+- **Puissance 4** : chacun son tour, sur son téléphone. Après 90 s sans coup de l'adversaire, on peut réclamer la victoire.
+- **Géo express** : dix villes françaises, trois niveaux, deux façons de jouer. « Départements » : une ville, quatre départements, la vitesse compte. « Sur la carte » : la ville est à placer sur une carte de France, les points dépendent de la distance (maximum à moins de 15 km, plus rien au-delà de 400 km). En duel, les deux joueurs ont les mêmes dix villes et jouent chacun quand ils veulent. En solo, c'est un entraînement avec records, sans points.
+
+Villes, départements et coordonnées : `src/geo-data.js`. Les réponses et le temps sont contrôlés par le serveur. Tables `mini_games` et `geo_runs`, points dans `scores.mini_points`. Schéma : `db/2026-12-mini-jeux.sql`.
+
 #### Remises à zéro (onglet Admin)
-- **Par épreuve** (`POST /api/admin/reset-game`) : pronostics, Culture G, blind test, karaoké, Ça pique, Tortilla ou votes du costume ; `game: "all"` remet toutes les épreuves à zéro en gardant les joueurs.
+- **Par épreuve** (`POST /api/admin/reset-game`) : pronostics, Culture G, blind test, karaoké, Ça pique, Tortilla, mini-jeux ou votes du costume ; `game: "all"` remet toutes les épreuves à zéro en gardant les joueurs.
 - **Par joueur** (`POST /api/admin/users/:id/reset`) : le joueur repart de zéro, son compte et sa photo restent.
 - **Tout supprimer** (`POST /api/admin/reset-all-data`) : joueurs (sauf admins), photos et résultats officiels compris.
 
