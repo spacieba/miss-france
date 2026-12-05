@@ -49,6 +49,8 @@ function parseAdminUsers() {
 
 async function init() {
   const admins = parseAdminUsers();
+  // L'organisateur joue lui aussi (il apparaît au classement) et il est forcément sur place
+  await sql`update users set location = 'home' where is_admin and location is null`;
   if (admins.length === 0) {
     console.warn('⚠️  ADMIN_USERS non défini : aucun compte admin synchronisé.');
   }
@@ -60,7 +62,7 @@ async function init() {
       await sql`update users set password = ${hash}, is_admin = true where id = ${existing.id}`;
     } else {
       await sql.begin(async tx => {
-        const [u] = await tx`insert into users (pseudo, password, is_admin) values (${a.pseudo}, ${hash}, true) returning id`;
+        const [u] = await tx`insert into users (pseudo, password, is_admin, location) values (${a.pseudo}, ${hash}, true, 'home') returning id`;
         await tx`insert into scores (user_id) values (${u.id})`;
       });
     }
@@ -339,15 +341,15 @@ async function awardByRank(tx, rows, column, pointsTable) {
 
 const recalculateQuizPoints = () => sql.begin(async tx => awardByRank(tx, await tx`
   select u.id, u.pseudo::text as pseudo, s.quiz_correct as v from users u join scores s on u.id = s.user_id
-  where not u.is_admin and s.quiz_correct > 0 order by s.quiz_correct desc`, 'quiz_score', [15, 10, 5]));
+  where s.quiz_correct > 0 order by s.quiz_correct desc`, 'quiz_score', [15, 10, 5]));
 
 const recalculateCultureGPoints = () => sql.begin(async tx => awardByRank(tx, await tx`
   select u.id, u.pseudo::text as pseudo, s.culture_g_correct as v from users u join scores s on u.id = s.user_id
-  where not u.is_admin and s.culture_g_correct > 0 order by s.culture_g_correct desc`, 'culture_g_score', [15, 10, 5]));
+  where s.culture_g_correct > 0 order by s.culture_g_correct desc`, 'culture_g_score', [15, 10, 5]));
 
 const recalculateCostumePoints = () => sql.begin(async tx => awardByRank(tx, await tx`
   select u.id, u.pseudo::text as pseudo, count(cv.voter_id) as v from users u join costume_votes cv on u.id = cv.voted_for
-  where not u.is_admin group by u.id order by v desc`, 'defis_score', [30, 20, 10]));
+  group by u.id order by v desc`, 'defis_score', [30, 20, 10]));
 
 // ============================================
 // ROUTES : ÉDITION & AUTHENTIFICATION
@@ -683,7 +685,6 @@ app.get('/api/culture-g/leaderboard', requireAuth, wrap(async (req, res) => {
            coalesce((select sum(points) from culture_g_answers where user_id = u.id), 0) as raw_score,
            s.culture_g_score as awarded_points
     from users u left join scores s on u.id = s.user_id
-    where not u.is_admin
     order by raw_score desc, u.pseudo asc`;
   res.json(rows.map(r => ({ ...r, raw_score: Number(r.raw_score), max_score: cultureGTotalPoints })));
 }));
@@ -790,7 +791,7 @@ app.get('/api/costume/players', requireAuth, wrap(async (req, res) => {
 }));
 
 app.get('/api/costume/players-for-vote', requireAuth, wrap(async (req, res) => {
-  res.json(await sql`select id, pseudo::text as pseudo from users where id <> ${req.user.id} and not is_admin order by pseudo`);
+  res.json(await sql`select id, pseudo::text as pseudo from users where id <> ${req.user.id} order by pseudo`);
 }));
 
 app.get('/api/costume/my-photo', requireAuth, wrap(async (req, res) => {
@@ -845,7 +846,7 @@ app.post('/api/costume/vote', requireAuth, wrap(async (req, res) => {
   const votedForId = Number(req.body.votedForId);
   if (!Number.isInteger(votedForId)) return res.status(400).json({ error: 'Sélectionne un joueur' });
   if (votedForId === req.user.id) return res.status(400).json({ error: 'Tu ne peux pas voter pour toi-même !' });
-  const [target] = await sql`select id, pseudo::text as pseudo from users where id = ${votedForId} and not is_admin`;
+  const [target] = await sql`select id, pseudo::text as pseudo from users where id = ${votedForId}`;
   if (!target) return res.status(404).json({ error: 'Joueur non trouvé' });
 
   await sql`insert into costume_votes (voter_id, voted_for) values (${req.user.id}, ${votedForId})
@@ -858,7 +859,7 @@ app.get('/api/costume/results', requireAuth, wrap(async (req, res) => {
   const results = await sql`
     select u.id, u.pseudo::text as pseudo, count(cv.voter_id) as votes
     from users u left join costume_votes cv on u.id = cv.voted_for
-    where not u.is_admin group by u.id order by votes desc, u.pseudo asc`;
+    group by u.id order by votes desc, u.pseudo asc`;
   const [{ c }] = await sql`select count(*) as c from costume_votes`;
   res.json({ results, totalVotes: c });
 }));
@@ -1125,7 +1126,7 @@ function karaokeRanking(rounds) {
 async function recalculateKaraokePoints() {
   const rounds = await sql`select singers, result from karaoke_rounds where status = 'closed'`;
   const ranked = karaokeRanking(rounds).filter(x => x.id);
-  const players = ranked.length ? await sql`select id, pseudo::text as pseudo from users where not is_admin` : [];
+  const players = ranked.length ? await sql`select id, pseudo::text as pseudo from users` : [];
   const rows = ranked.map(x => ({ id: x.id, pseudo: players.find(p => p.id === x.id)?.pseudo, v: x.best })).filter(x => x.pseudo);
   return sql.begin(tx => awardByRank(tx, rows, 'karaoke_points', KARAOKE_AWARDS));
 }
@@ -1316,7 +1317,7 @@ const piquePlayers = async () => (await sql`
          count(d.id) as draws,
          coalesce(sum(d.points) filter (where d.status = 'success'), 0) as points
   from users u left join pique_draws d on d.user_id = u.id
-  where not u.is_admin and u.location is distinct from 'away'
+  where u.location is distinct from 'away'
   group by u.id order by points desc, u.pseudo asc`)
   .map(p => ({ id: p.id, pseudo: p.pseudo, out: Boolean(p.out), level: Number(p.level), draws: Number(p.draws), points: Number(p.points) }));
 
@@ -1429,7 +1430,7 @@ app.get('/api/leaderboard', requireAuth, wrap(async (req, res) => {
   res.json(await sql`
     select u.pseudo::text as pseudo, u.location, u.team, s.user_id, s.quiz_score, s.culture_g_score, s.pronostics_score, s.defis_score, s.blind_points, s.karaoke_points, s.pique_points, s.total_score
     from scores s join users u on s.user_id = u.id
-    where not u.is_admin order by s.total_score desc, u.pseudo asc`);
+    order by s.total_score desc, u.pseudo asc`);
 }));
 
 app.get('/api/official-results', requireAuth, wrap(async (req, res) => {
@@ -1458,7 +1459,7 @@ app.get('/api/reveal', requireAuth, wrap(async (req, res) => {
   };
   if (step === 0) return res.json(base);
 
-  const pronos = await sql`select p.* from pronostics p join users u on u.id = p.user_id where not u.is_admin`;
+  const pronos = await sql`select p.* from pronostics p`;
   const mine = (await sql`select * from pronostics where user_id = ${req.user.id}`)[0] || null;
   const at = (s) => ({ ...official, current_step: s });
 
@@ -1601,7 +1602,7 @@ admin.post('/blind', wrap(async (req, res) => {
 // Télécommande de Miss Karaoké
 const adminKaraokeView = async () => {
   const open = await karaokeOpenRound();
-  const players = await sql`select id, pseudo::text as pseudo from users where not is_admin and location is distinct from 'away' order by pseudo`;
+  const players = await sql`select id, pseudo::text as pseudo from users where location is distinct from 'away' order by pseudo`;
   let round = null;
   if (open) {
     const [{ n }] = await sql`select count(*) as n from karaoke_votes where round_id = ${open.id}`;
@@ -1618,7 +1619,7 @@ admin.post('/karaoke/open', wrap(async (req, res) => {
   const mode = req.body.mode === 'duel' ? 'duel' : 'solo';
   const wanted = Array.isArray(req.body.singers) ? req.body.singers.slice(0, mode === 'duel' ? 2 : 1) : [];
   if (wanted.length !== (mode === 'duel' ? 2 : 1)) return res.status(400).json({ error: mode === 'duel' ? 'Choisis les deux chanteurs' : 'Choisis le chanteur' });
-  const players = await sql`select id, pseudo::text as pseudo from users where not is_admin`;
+  const players = await sql`select id, pseudo::text as pseudo from users`;
   const singers = [];
   for (const w of wanted) {
     const p = w?.id ? players.find(x => x.id === Number(w.id)) : null;
@@ -1730,7 +1731,7 @@ admin.post('/pique', wrap(async (req, res) => {
     await recalculatePiquePoints();
     await savePique({ ...st, nextAt: null });
   } else if (action === 'out') {
-    const [target] = await sql`update users set pique_out = ${req.body.out === true} where id = ${Number(req.body.userId)} and not is_admin returning id`;
+    const [target] = await sql`update users set pique_out = ${req.body.out === true} where id = ${Number(req.body.userId)} returning id`;
     if (!target) return res.status(404).json({ error: 'Joueur non trouvé' });
   } else if (action === 'test') {
     if (!VAPID) return res.status(503).json({ error: 'Les notifications ne sont pas configurées (clés VAPID).' });
@@ -1776,7 +1777,7 @@ admin.post('/push', wrap(async (req, res) => {
 }));
 
 admin.get('/stats', wrap(async (req, res) => {
-  const [{ users }] = await sql`select count(*) as users from users where not is_admin`;
+  const [{ users }] = await sql`select count(*) as users from users`;
   const [{ pronos }] = await sql`select count(*) as pronos from pronostics`;
   res.json({ totalUsers: users, totalPronostics: pronos });
 }));
@@ -2029,7 +2030,7 @@ admin.get('/culture-g-ranking', wrap(async (req, res) => {
     select u.id, u.pseudo::text as pseudo, s.culture_g_correct, s.culture_g_score,
            (select count(*) from culture_g_answers where user_id = u.id) as total_answered
     from users u join scores s on u.id = s.user_id
-    where not u.is_admin order by s.culture_g_correct desc, total_answered desc`;
+    order by s.culture_g_correct desc, total_answered desc`;
   res.json({ rankings, isValidated: rankings.some(r => r.culture_g_score > 0) });
 }));
 

@@ -116,7 +116,7 @@ function announcePique(c) {
                 <span class="big">🌶️</span>
                 <span class="txt"><strong>${pepperLine(p)}</strong>${p.heat ? `<br>${escapeHtml(p.heat)}` : ''}<br>${c.me ? `+${pPts(p.points)} si tu tiens le coup.` : `+${pPts(p.points)} en jeu.`}</span>
             </div>
-            <p class="hint">${c.me ? "Rejoins l'organisateur : c'est lui qui te sert le piment et qui valide." : App.user.isAdmin ? 'À toi de servir le piment, puis de valider sur la télécommande.' : 'Tout le monde regarde : on encourage (ou pas).'}</p>
+            <p class="hint">${c.me && App.user.isAdmin ? "L'organisateur aussi y passe : sers-toi, et valide honnêtement sur la télécommande." : c.me ? "Rejoins l'organisateur : c'est lui qui te sert le piment et qui valide." : App.user.isAdmin ? 'À toi de servir le piment, puis de valider sur la télécommande.' : 'Tout le monde regarde : on encourage (ou pas).'}</p>
             <button type="button" class="btn btn-block btn-between" data-open><span>${App.user.isAdmin ? 'Ouvrir la télécommande' : 'Voir le jeu'}</span>${ARROW}</button>
         </div>`;
     el.querySelector('[data-close]').addEventListener('click', closePiqueAnnounce);
@@ -153,7 +153,7 @@ function renderPique() {
                 <p class="pq-pepper">${pepperLine(c.pepper)}</p>
                 <p class="small">${c.pepper.heat ? `${escapeHtml(c.pepper.heat)} · ` : ''}+${pPts(c.pepper.points)} en jeu</p>
             </div>
-            ${c.me ? '<p class="banner">Rejoins l\'organisateur : il te sert le piment et valide si tu tiens le coup.</p>' : ''}`;
+            ${c.me && !App.user.isAdmin ? '<p class="banner">Rejoins l\'organisateur : il te sert le piment et valide si tu tiens le coup.</p>' : ''}`;
     } else if (d.status === 'idle') {
         top = `<div class="blind-wait">
             <h2 class="subhead">La soirée n'a pas encore <em>démarré</em></h2>
