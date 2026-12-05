@@ -14,7 +14,7 @@ const create = () => postgres(process.env.DATABASE_URL, {
   ssl: process.env.DATABASE_SSL === 'disable' ? false : 'require',
   max: process.env.VERCEL ? 1 : 5,
   idle_timeout: 20,
-  connect_timeout: 10,
+  connect_timeout: 5, // une connexion qui cale est retentée avant le garde-fou de src/app.js (8 s)
   types: {
     bigint: { to: 20, from: [20], serialize: x => String(x), parse: x => Number(x) }
   }
