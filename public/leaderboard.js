@@ -94,6 +94,7 @@ async function renderTab() {
         }) + `<p class="hint" style="margin-top: 12px;">${t === 'home' ? `Uniquement les joueurs présents à ${escapeHtml(placeName())}.` : 'Tous les joueurs, sur place et à distance.'} ${pronos ? 'Points des pronostics uniquement.' : 'Toutes les épreuves comptent.'}</p>`;
     } else if (t === 'culture') {
         Board.culture = await api('/api/culture-g/leaderboard');
+        if (!Array.isArray(Board.culture)) Board.culture = [];
         box.innerHTML = renderBoard(Board.culture, {
             value: r => r.raw_score,
             unit: `/ ${Board.culture[0]?.max_score ?? ''}`,
@@ -116,7 +117,7 @@ async function renderTab() {
         box.innerHTML = (rows.length ? renderBoard(rows, {
             value: r => r.points,
             isMe: r => r.me,
-            detail: r => (r.level ? `${r.level} piment${r.level > 1 ? 's' : ''} sur ${data.peppers.length}` : 'Pas encore de piment réussi')
+            detail: r => (r.level ? `${r.level} piment${r.level > 1 ? 's' : ''} sur ${(data.peppers || []).length}` : 'Pas encore de piment réussi')
         }) : '<p class="empty">Le classement des piments s\'affiche après le premier tirage au sort.</p>')
             + '<p class="hint" style="margin-top: 12px;">Chaque piment réussi rapporte ses points, directement au classement général.</p>';
     } else if (t === 'blind') {
@@ -130,7 +131,7 @@ async function renderTab() {
             + '<p class="hint" style="margin-top: 12px;">1 point par bonne réponse, plus un bonus pour le thème caché. Les 3 premiers gagnent 15, 10 et 5 points.</p>';
     } else {
         const data = await api('/api/costume/results');
-        const rows = data.results.map(r => ({ ...r, votes: Number(r.votes) }));
+        const rows = (data.results || []).map(r => ({ ...r, votes: Number(r.votes) }));
         box.innerHTML = renderBoard(rows, {
             value: r => r.votes,
             unit: 'votes',
@@ -159,11 +160,11 @@ document.addEventListener('app:ready', () => {
     document.querySelectorAll('[data-lb-mode]').forEach(b => b.addEventListener('click', () => {
         Board.mode = b.dataset.lbMode;
         document.querySelectorAll('[data-lb-mode]').forEach(x => x.classList.toggle('active', x === b));
-        renderTab().catch(err => toast(err.message, 'error'));
+        renderTab().catch(err => toast(errorText(err), 'error'));
     }));
     document.querySelectorAll('.lb-tab').forEach(b => b.addEventListener('click', () => {
         Board.tab = b.dataset.lb;
         document.querySelectorAll('.lb-tab').forEach(x => x.classList.toggle('active', x === b));
-        renderTab().catch(err => toast(err.message, 'error'));
+        renderTab().catch(err => toast(errorText(err), 'error'));
     }));
 });

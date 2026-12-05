@@ -123,6 +123,8 @@ app.use((req, res, next) => {
 const STALE_AFTER_MS = 8000;
 let lastActivity = Date.now();
 let inFlight = 0;
+const WATCHDOG_MS = 8000;
+let lastRecycle = 0;
 app.use((req, res, next) => {
   if (process.env.VERCEL && inFlight === 0 && Date.now() - lastActivity > STALE_AFTER_MS) sql.recycle?.();
   inFlight++;
@@ -135,6 +137,19 @@ app.use((req, res, next) => {
   };
   res.on('finish', settle);
   res.on('close', settle);
+  // Garde-fou : si la base ne répond plus (connexion bloquée), la requête resterait pendue jusqu'au
+  // « Task timed out » de Vercel, et toutes les suivantes avec elle. On coupe avant : connexion neuve,
+  // réponse d'erreur propre, et l'appli (qui se rafraîchit toute seule) repart à la requête suivante.
+  if (process.env.VERCEL) {
+    const guard = setTimeout(() => {
+      if (settled) return;
+      console.error('Base muette, connexion recyclée :', req.method, req.path);
+      if (Date.now() - lastRecycle > 3000) { lastRecycle = Date.now(); sql.recycle?.(); }
+      if (!res.headersSent) res.status(503).json({ error: 'Le serveur a eu un hoquet. Réessaie dans un instant.' });
+    }, WATCHDOG_MS);
+    res.on('finish', () => clearTimeout(guard));
+    res.on('close', () => clearTimeout(guard));
+  }
   next();
 });
 
@@ -695,7 +710,11 @@ app.get('/api/culture-g/leaderboard', requireAuth, wrap(async (req, res) => {
 
 app.get('/api/candidates', requireAuth, (req, res) => res.json(candidates));
 
-const getOfficial = async () => (await sql`select * from official_results where id = 1`)[0];
+const getOfficial = async () => {
+  const [row] = await sql`select * from official_results where id = 1`;
+  if (!row) throw Object.assign(new Error('Résultats officiels illisibles'), { status: 503 });
+  return row;
+};
 
 async function upsertProno(userId, fields) {
   const row = { user_id: userId, ...fields, submitted_at: new Date() };
@@ -2059,6 +2078,7 @@ app.use((err, req, res, next) => {
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Requête invalide' });
   const status = err.status || err.statusCode || 500;
   if (status >= 500) console.error('Erreur serveur:', err);
+  if (res.headersSent) return; // le garde-fou a déjà répondu
   res.status(status).json({ error: status >= 500 ? 'Erreur serveur' : err.message });
 });
 

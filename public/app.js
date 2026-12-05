@@ -42,9 +42,20 @@ async function api(url, options = {}) {
         location.href = '/';
         throw new Error('Session expirée');
     }
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || 'Une erreur est survenue');
+    const data = await response.json().catch(() => null);
+    if (!response.ok) throw new Error((data && data.error) || 'Le serveur ne répond pas. Réessaie dans un instant.');
+    // Réponse « réussie » mais illisible (coupure réseau en cours de route) : une erreur claire plutôt qu'un plantage plus loin
+    if (data === null) throw new Error('Réponse illisible. Réessaie dans un instant.');
     return data;
+}
+
+// Message à afficher pour une erreur : jamais de jargon technique à l'écran
+function errorText(err) {
+    if (err instanceof TypeError || err instanceof ReferenceError || err instanceof RangeError) {
+        console.error(err);
+        return 'Petit souci de connexion. Réessaie dans un instant.';
+    }
+    return (err && err.message) || 'Une erreur est survenue';
 }
 
 // ---------- Toasts ----------
@@ -200,7 +211,11 @@ function go(section, { push = true } = {}) {
     if (typeof updateKaraokeBanner === 'function') updateKaraokeBanner();
     if (typeof updatePiqueBanner === 'function') updatePiqueBanner();
     const loader = App.loaders[section];
-    if (loader) Promise.resolve(loader()).catch(err => toast(err.message, 'error'));
+    if (!loader) return;
+    // Un raté passager (serveur lent, réseau qui saute) : on retente une fois sans rien dire
+    const run = () => Promise.resolve().then(loader);
+    run().catch(() => new Promise(r => setTimeout(r, 1500)).then(() => { if (App.current === section) return run(); }))
+        .catch(err => toast(errorText(err), 'error'));
 }
 
 document.addEventListener('click', (e) => {
@@ -217,6 +232,7 @@ const ordinal = (n) => (n === 1 ? '1er' : `${n}e`);
 
 async function refreshScore() {
     const [me, board] = await Promise.all([api('/api/me'), api('/api/leaderboard')]);
+    if (!me.user || !Array.isArray(board)) throw new Error('Classement indisponible pour le moment.');
     App.user = me.user;
     App.score = me.score || {};
     App.leaderboard = board;
