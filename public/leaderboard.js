@@ -90,7 +90,7 @@ async function renderTab() {
         box.innerHTML = renderBoard(rows, {
             value: r => r[key] || 0,
             isMe: r => me(r.user_id),
-            detail: pronos ? null : r => `Pronos ${r.pronostics_score} · Quiz ${r.quiz_score} · Culture G ${r.culture_g_score || 0} · Blind test ${r.blind_points || 0} · Karaoké ${r.karaoke_points || 0} · Costume ${r.defis_score}`
+            detail: pronos ? null : r => `Pronos ${r.pronostics_score} · Quiz ${r.quiz_score} · Culture G ${r.culture_g_score || 0} · Blind test ${r.blind_points || 0} · Karaoké ${r.karaoke_points || 0}${App.edition.pique ? ` · Piments ${r.pique_points || 0}` : ''} · Costume ${r.defis_score}`
         }) + `<p class="hint" style="margin-top: 12px;">${t === 'home' ? `Uniquement les joueurs présents à ${escapeHtml(placeName())}.` : 'Tous les joueurs, sur place et à distance.'} ${pronos ? 'Points des pronostics uniquement.' : 'Toutes les épreuves comptent.'}</p>`;
     } else if (t === 'culture') {
         Board.culture = await api('/api/culture-g/leaderboard');
@@ -110,6 +110,15 @@ async function renderTab() {
             detail: r => [r.passes > 1 ? `${r.passes} passages` : '', r.awarded ? `+${r.awarded} pts au général` : ''].filter(Boolean).join(' · ')
         }) : '<p class="empty">Le classement du karaoké s\'affiche après le premier passage.</p>')
             + '<p class="hint" style="margin-top: 12px;">Chacun est classé sur sa meilleure note du public. Les 3 premiers gagnent 15, 10 et 5 points.</p>';
+    } else if (t === 'pique') {
+        const data = await api('/api/pique');
+        const rows = data.ranking || [];
+        box.innerHTML = (rows.length ? renderBoard(rows, {
+            value: r => r.points,
+            isMe: r => r.me,
+            detail: r => (r.level ? `${r.level} piment${r.level > 1 ? 's' : ''} sur ${data.peppers.length}` : 'Pas encore de piment réussi')
+        }) : '<p class="empty">Le classement des piments s\'affiche après le premier tirage au sort.</p>')
+            + '<p class="hint" style="margin-top: 12px;">Chaque piment réussi rapporte ses points, directement au classement général.</p>';
     } else if (t === 'blind') {
         const data = await api('/api/blind');
         const rows = data.ranking || [];
@@ -134,7 +143,8 @@ async function loadLeaderboard() {
     $('lb-tab-teams').hidden = !(App.edition.teams || []).length;
     const away = typeof isAway === 'function' && isAway();
     document.querySelectorAll('[data-lb="blind"], [data-lb="karaoke"]').forEach(b => { b.hidden = away; });
-    if (away && (Board.tab === 'blind' || Board.tab === 'karaoke')) {
+    document.querySelectorAll('[data-lb="pique"]').forEach(b => { b.hidden = away || !App.edition.pique; });
+    if (away && (Board.tab === 'blind' || Board.tab === 'karaoke' || Board.tab === 'pique')) {
         Board.tab = 'total';
         document.querySelectorAll('.lb-tab').forEach(x => x.classList.toggle('active', x.dataset.lb === 'total'));
     }

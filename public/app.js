@@ -198,6 +198,7 @@ function go(section, { push = true } = {}) {
     if (push && location.hash !== `#${section}`) history.pushState({ section }, '', `#${section}`);
     if (typeof updateBlindBanner === 'function' && typeof Blind !== 'undefined') updateBlindBanner(Blind.data);
     if (typeof updateKaraokeBanner === 'function') updateKaraokeBanner();
+    if (typeof updatePiqueBanner === 'function') updatePiqueBanner();
     const loader = App.loaders[section];
     if (loader) Promise.resolve(loader()).catch(err => toast(err.message, 'error'));
 }
@@ -297,6 +298,7 @@ async function loadUne() {
         { go: 'culture-g', title: 'La Culture G', sub: cg.totalAnswers ? `${cg.totalAnswers}/${cg.totalQuestions} réponses` : 'Le vrai test des candidates', pts: s.culture_g_score },
         ...(isAway() ? [] : [{ go: 'blind', title: 'Le blind test', sub: `En direct, à ${placeName()}`, pts: s.blind_points }]),
         ...(isAway() ? [] : [{ go: 'karaoke', title: 'Miss Karaoké', sub: `On chante, le public note · à ${placeName()}`, pts: s.karaoke_points }]),
+        ...(isAway() || !App.edition.pique ? [] : [{ go: 'pique', title: App.edition.pique.name, sub: `${App.edition.pique.count} piments de plus en plus forts · tirage au sort`, pts: s.pique_points }]),
         { go: 'costume', title: 'Le meilleur costume', sub: myPhoto.photo ? (myPhoto.isPublic ? 'Mon look est en ligne' : 'Mon look est privé') : 'Poster mon look', pts: s.defis_score },
         { go: 'leaderboard', title: 'Le palmarès', sub: 'Le classement du comité', pts: null }
     ];
@@ -409,7 +411,12 @@ async function loadEdition() {
     document.querySelectorAll('.edition-year').forEach(el => { el.textContent = e.year; });
     const semi = Number(e.semiFinalists) || 15;
     document.querySelectorAll('.semi-n').forEach(el => { el.textContent = semi; });
-    document.querySelectorAll('.rules-max').forEach(el => { el.textContent = semi * 5 + 295; });
+    document.querySelectorAll('.rules-max').forEach(el => { el.textContent = semi * 5 + 295 + (e.pique ? e.pique.maxPoints : 0); });
+    if (e.pique) {
+        document.querySelectorAll('.pique-count').forEach(el => { el.textContent = e.pique.count; });
+        $('rules-pique').hidden = false;
+        $('rules-pique-pts').textContent = `jusqu'à ${e.pique.maxPoints}`;
+    }
     document.querySelectorAll('.quiz-count').forEach(el => { el.textContent = e.quizCount; });
     document.querySelectorAll('.culture-g-label').forEach(el => { el.textContent = e.cultureGLabel; });
     if (e.electionDate) {

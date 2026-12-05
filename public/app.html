@@ -38,6 +38,9 @@
     <button type="button" class="blind-banner update-banner" id="update-banner" hidden>
         <span>Une nouvelle version de l'appli est disponible</span><span class="blind-banner-go">Recharger</span>
     </button>
+    <button type="button" class="blind-banner pq-banner" id="pique-banner" data-go="pique" hidden>
+        <span class="blind-dot" aria-hidden="true"></span><span id="pique-banner-text">Ça pique : tirage au sort</span><span class="blind-banner-go">Voir</span>
+    </button>
     <button type="button" class="blind-banner" id="karaoke-banner" data-go="karaoke" hidden>
         <span class="blind-dot" aria-hidden="true"></span><span id="karaoke-banner-text">Miss Karaoké : vote en cours</span><span class="blind-banner-go">Voter</span>
     </button>
@@ -85,6 +88,8 @@
                 <svg class="stache" aria-hidden="true"><use href="#moustache"/></svg>
                 <span class="theme-card-body"><span class="kicker">Le thème de la soirée</span><span class="serif" id="une-theme-name"></span><span class="small" id="une-theme-tagline"></span></span>
             </button>
+
+            <div id="une-notif" hidden></div>
 
             <p class="kicker">Au sommaire</p>
             <ul class="toc" id="une-toc"></ul>
@@ -276,6 +281,17 @@
             <div id="karaoke-body"></div>
         </section>
 
+        <!-- ÇA PIQUE : les piments, par tirage au sort -->
+        <section id="pique" class="section" aria-labelledby="pique-title">
+            <div class="page-head">
+                <div class="page-head-row"><p class="kicker blue" id="pique-kicker">En attente</p><p class="kicker">Mes piments · <span id="pique-score">0 pt</span></p></div>
+                <h1 class="headline" id="pique-title">Ça <em>pique</em></h1>
+            </div>
+            <div class="admin-block blind-remote" id="pique-remote" hidden></div>
+            <p class="kicker" id="pique-players-view" hidden style="margin-bottom: 10px;">Ce que voient les joueurs</p>
+            <div id="pique-body"></div>
+        </section>
+
         <!-- COSTUME -->
         <section id="costume" class="section" aria-labelledby="costume-title">
             <div class="page-head">
@@ -313,6 +329,7 @@
                 <button type="button" class="lb-tab" data-lb="culture">Culture G</button>
                 <button type="button" class="lb-tab" data-lb="blind">Blind test</button>
                 <button type="button" class="lb-tab" data-lb="karaoke">Karaoké</button>
+                <button type="button" class="lb-tab" data-lb="pique" hidden>Ça pique</button>
                 <button type="button" class="lb-tab" data-lb="costume">Costume</button>
             </div>
             <div class="lb-where" id="lb-mode" role="group" aria-label="Épreuves prises en compte">
@@ -348,6 +365,7 @@
                 <li><span>Culture G (3 meilleurs scores)</span><strong>15 · 10 · 5</strong></li>
                 <li><span>Chaque blind test, il y en a deux (3 meilleurs scores) · sur place</span><strong>15 · 10 · 5</strong></li>
                 <li><span>Miss Karaoké (3 meilleures notes du public) · sur place</span><strong>15 · 10 · 5</strong></li>
+                <li id="rules-pique" hidden><span>Ça pique : chaque piment réussi, du n° 1 au n° <span class="pique-count">8</span> · sur place, par tirage au sort</span><strong id="rules-pique-pts">2 à 12</strong></li>
                 <li><span>Meilleur costume (3 plus votés)</span><strong>30 · 20 · 10</strong></li>
             </ul>
             <div class="rules-total"><span class="kicker">Maximum possible</span><span class="serif"><span class="rules-max">310</span> pts</span></div>
@@ -375,6 +393,11 @@
             <div class="admin-block" id="admin-step3"></div>
             <div class="admin-block" id="admin-teams"></div>
             <div class="admin-block" id="admin-blind" data-blind-remote></div>
+            <div class="admin-block" id="admin-pique" hidden>
+                <h3>Ça <em>pique</em></h3>
+                <p class="hint">Démarrer la soirée, valider les piments, régler le rythme des tirages au sort : tout se pilote depuis la rubrique.</p>
+                <button type="button" class="btn btn-ghost btn-block" data-go="pique">Ouvrir la télécommande</button>
+            </div>
             <div class="admin-block" id="admin-games"></div>
             <div class="admin-block" id="admin-players">
                 <h3>Les <em>joueurs</em></h3>
@@ -415,6 +438,7 @@
     <script src="games.js"></script>
     <script src="blind.js"></script>
     <script src="karaoke.js"></script>
+    <script src="pique.js"></script>
     <script src="costume.js"></script>
     <script src="leaderboard.js"></script>
     <script src="admin.js"></script>

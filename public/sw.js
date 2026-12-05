@@ -12,6 +12,33 @@ self.addEventListener('activate', (event) => {
     );
 });
 
+// Notifications push (tirage au sort de « Ça pique ») : affichées même si l'appli est fermée
+self.addEventListener('push', (event) => {
+    let data = {};
+    try { data = event.data ? event.data.json() : {}; } catch { data = {}; }
+    event.waitUntil(self.registration.showNotification(data.title || 'Miss France', {
+        body: data.body || '',
+        icon: '/icons/icon-192.png',
+        badge: '/icons/icon-192.png',
+        tag: data.tag || 'miss-france',
+        renotify: true,
+        vibrate: [200, 100, 200, 100, 400],
+        data: { url: data.url || '/app.html' }
+    }));
+});
+
+// Toucher la notification ouvre l'appli (ou la ramène au premier plan) sur la bonne rubrique
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+    const url = new URL(event.notification.data?.url || '/app.html', self.location.origin);
+    event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (list) => {
+        const client = list.find(c => new URL(c.url).pathname === url.pathname);
+        if (!client) return self.clients.openWindow(url.href);
+        client.postMessage({ type: 'mf-go', section: url.hash.slice(1) });
+        return client.focus();
+    }));
+});
+
 self.addEventListener('fetch', (event) => {
     const url = new URL(event.request.url);
     if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;

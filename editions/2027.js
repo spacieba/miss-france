@@ -362,6 +362,29 @@ const blindTest2 = {
   ]
 };
 
+// ============================================
+// ÇA PIQUE : 8 piments, du plus doux au plus fort (réservé aux personnes sur place).
+// Une fois la soirée démarrée par l'admin, l'appli tire quelqu'un au sort toute seule, à intervalles
+// irréguliers (`interval`, en minutes, réglable ensuite depuis la télécommande). La personne tirée tente
+// son piment suivant ; chaque piment réussi rapporte ses `points` au classement général.
+// L'ordre de la liste est l'ordre de dégustation : adapter les noms aux piments réellement achetés.
+// ============================================
+
+const pique = {
+  name: 'Ça pique',
+  interval: { min: 10, max: 20 },
+  peppers: [
+    { name: "Piment d'Espelette", heat: '≈ 2 000 Scoville', points: 2 },
+    { name: 'Jalapeño', heat: '≈ 5 000 Scoville', points: 3 },
+    { name: 'Serrano', heat: '≈ 15 000 Scoville', points: 4 },
+    { name: 'Piment de Cayenne', heat: '≈ 40 000 Scoville', points: 5 },
+    { name: 'Piment oiseau', heat: '≈ 100 000 Scoville', points: 6 },
+    { name: 'Habanero', heat: '≈ 250 000 Scoville', points: 8 },
+    { name: 'Bhut Jolokia', heat: '≈ 1 000 000 Scoville', points: 10 },
+    { name: 'Carolina Reaper', heat: '≈ 1 600 000 Scoville', points: 12 }
+  ]
+};
+
 module.exports = {
   year: 2027,                          // Titre décerné : Miss France 2027
   electionDate: '2026-12-12',          // Date de la soirée
@@ -393,5 +416,6 @@ module.exports = {
   candidates,
   quizQuestions,
   cultureGQuestions,
-  blindTests: [blindTest, blindTest2]   // joués l'un après l'autre, chacun avec son podium
+  blindTests: [blindTest, blindTest2],  // joués l'un après l'autre, chacun avec son podium
+  pique
 };
