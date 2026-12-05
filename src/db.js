@@ -20,24 +20,29 @@ const create = () => postgres(process.env.DATABASE_URL, {
   }
 });
 
-let current = create();
+// Le client n'est créé qu'à la première requête SQL, jamais au chargement du module : sur Vercel, une instance
+// peut être préparée bien avant de servir, et un client né à ce moment-là restait muet à sa première requête
+// (8 s d'attente après chaque mise en ligne), alors qu'un client créé pendant la requête répond aussitôt.
+let current = null;
+const client = () => current || (current = create());
 
 // Sur Vercel, l'instance est gelée entre deux requêtes. Une connexion restée ouverte pendant le gel
 // se bloque souvent au réveil (réponses de 5 à 15 s, voire « Task timed out »). `recycle()` abandonne
-// donc l'ancien client et repart d'une connexion neuve ; src/app.js l'appelle après une pause.
+// donc l'ancien client : le suivant sera créé à la prochaine requête SQL. src/app.js l'appelle après une pause.
 function recycle() {
   const old = current;
-  current = create();
-  old.end({ timeout: 0 }).catch(() => {});
+  current = null;
+  if (old) old.end({ timeout: 0 }).catch(() => {});
 }
 
 // Le reste du code garde un seul `sql` : il renvoie toujours vers le client en cours.
 const sql = new Proxy(function () {}, {
-  apply: (_target, _this, args) => current(...args),
+  apply: (_target, _this, args) => client()(...args),
   get: (_target, prop) => {
     if (prop === 'recycle') return recycle;
-    const value = current[prop];
-    return typeof value === 'function' ? value.bind(current) : value;
+    const c = client();
+    const value = c[prop];
+    return typeof value === 'function' ? value.bind(c) : value;
   }
 });
 
