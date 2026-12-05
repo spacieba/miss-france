@@ -1030,7 +1030,9 @@ a:hover { color: var(--ink); }
 .pq-ladder li.next .r { color: var(--error); }
 .pq-notif { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin: 18px 0; padding: 14px 16px; border: 1.5px solid var(--ink); background: var(--paper-2); }
 .pq-notif p { margin: 0; font-size: 14px; line-height: 1.4; }
-#une-notif .pq-notif { margin: 0 0 22px; }
+#une-notif .pq-notif { margin: 0 0 22px; background: var(--blue); border-color: var(--blue); color: #fff; }
+#une-notif .pq-notif .btn { background: #fff; color: var(--blue); }
+#une-notif .pq-notif-ok { margin: -6px 0 18px; }
 .pq-notif-ok { margin: 14px 0 0; }
 .pq-announce .reveal-flash .live, .pq-announce .reveal-gain.win { background: var(--error); }
 .pq-announce .reveal-title em { color: var(--error); }

@@ -68,8 +68,9 @@ function pushCardHtml() {
 function renderUneNotif() {
     const box = pEl('une-notif');
     if (!box) return;
+    // En haut de la Une : le bouton tant que ce n'est pas fait, puis une simple ligne de confirmation
     const show = Boolean(App.edition.pushKey)
-        && (pushNeedsInstall() || (pushSupported() && Notification.permission === 'default'));
+        && (pushNeedsInstall() || (pushSupported() && Notification.permission !== 'denied'));
     box.hidden = !show;
     box.innerHTML = show ? pushCardHtml() : '';
 }
