@@ -52,7 +52,7 @@ async function enablePush({ ask = true } = {}) {
 // Carte « active les notifications » (rubrique et Une) : son contenu dépend de ce que le téléphone sait faire
 function pushCardHtml() {
     if (!App.edition.pushKey) return '';
-    const what = App.edition.pique && !isAway() ? 'Compte à rebours, annonces du comité, et ton tirage au sort pour les piments.' : 'Compte à rebours du matin et annonces du comité.';
+    const what = (App.edition.pique || App.edition.tortilla) && !isAway() ? 'Compte à rebours, annonces du comité, et les tirages au sort de la soirée.' : 'Compte à rebours du matin et annonces du comité.';
     const card = (text, button) => `<div class="pq-notif"><p><strong>Les notifications du comité.</strong> ${what} ${text}</p>${button}</div>`;
     if (pushNeedsInstall()) {
         return card("Sur iPhone, les notifications ne marchent qu'une fois l'appli installée sur l'écran d'accueil.",
@@ -137,7 +137,7 @@ function renderPique() {
     if (d.away) {
         pEl('pique-kicker').textContent = 'Sur place uniquement';
         box.innerHTML = `<div class="blind-wait"><h2 class="subhead">Ça pique se joue <em>à ${escapeHtml(placeName())}</em></h2>
-            <p class="hint">Les piments se dégustent dans le salon : impossible d'y participer à distance. Les pronostics, le quiz, la Culture G et le concours de costumes, eux, sont ouverts à tout le monde.</p></div>`;
+            <p class="hint">Les piments se dégustent dans le salon : impossible d'y participer à distance. Les pronostics, la Culture G et le concours de costumes, eux, sont ouverts à tout le monde.</p></div>`;
         return;
     }
     const c = d.current;
@@ -427,7 +427,7 @@ document.addEventListener('app:ready', () => {
     // Une notification touchée ramène l'appli sur la rubrique
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.addEventListener('message', (e) => {
-            if (e.data && e.data.type === 'mf-go') { go(e.data.section || 'une'); if (piqueOn()) refreshPique({ force: true }).catch(() => {}); }
+            if (e.data && e.data.type === 'mf-go') { go(e.data.section || 'une'); if (piqueOn()) refreshPique({ force: true }).catch(() => {}); if (typeof tortillaOn === 'function' && tortillaOn()) refreshTortilla({ force: true }).catch(() => {}); }
         });
     }
     // Téléphone déjà autorisé : on s'assure que son abonnement est bien connu du serveur

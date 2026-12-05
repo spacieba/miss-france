@@ -41,6 +41,9 @@
     <button type="button" class="blind-banner pq-banner" id="pique-banner" data-go="pique" hidden>
         <span class="blind-dot" aria-hidden="true"></span><span id="pique-banner-text">Ça pique : tirage au sort</span><span class="blind-banner-go">Voir</span>
     </button>
+    <button type="button" class="blind-banner tt-banner" id="tortilla-banner" data-go="tortilla" hidden>
+        <span class="blind-dot" aria-hidden="true"></span><span id="tortilla-banner-text">Tortilla challenge : duel</span><span class="blind-banner-go">Voir</span>
+    </button>
     <button type="button" class="blind-banner" id="karaoke-banner" data-go="karaoke" hidden>
         <span class="blind-dot" aria-hidden="true"></span><span id="karaoke-banner-text">Miss Karaoké : vote en cours</span><span class="blind-banner-go">Voter</span>
     </button>
@@ -75,7 +78,7 @@
                 </div>
                 <p class="countdown-caption" id="une-preview-caption">Avant l'ouverture des jeux</p>
             </div>
-            <p class="hint preview-hint" id="une-preview-hint" hidden>Ton inscription au comité est enregistrée. Les pronostics, les quiz et les jeux s'ouvriront à la fin du compte à rebours. En attendant, fais connaissance avec <button type="button" class="btn-link" data-go="candidates">les candidates</button>.</p>
+            <p class="hint preview-hint" id="une-preview-hint" hidden>Ton inscription au comité est enregistrée. Les pronostics et les jeux s'ouvriront à la fin du compte à rebours. En attendant, fais connaissance avec <button type="button" class="btn-link" data-go="candidates">les candidates</button>.</p>
 
             <div class="stat-row" id="une-stats">
                 <div class="stat-cell"><span class="v" id="une-score">0</span><span class="l">Points</span></div>
@@ -197,37 +200,6 @@
             </div>
         </section>
 
-        <!-- QUIZ -->
-        <section id="quiz" class="section" aria-labelledby="quiz-title">
-            <div id="quiz-intro" class="quiz-intro">
-                <div class="page-head">
-                    <p class="kicker">Le test</p>
-                    <h1 class="headline" id="quiz-title">Quiz <em>Miss France</em></h1>
-                    <p class="lede"><span class="quiz-count">34</span> questions sur l'histoire du concours. Les 3 meilleurs scores gagnent 15, 10 et 5 points.</p>
-                </div>
-                <div class="stat-row">
-                    <div class="stat-cell"><span class="v" id="quiz-answered">0</span><span class="l">Répondues</span></div>
-                    <div class="stat-cell"><span class="v" id="quiz-correct">0</span><span class="l">Justes</span></div>
-                    <div class="stat-cell"><span class="v" id="quiz-total">34</span><span class="l">Questions</span></div>
-                </div>
-                <p class="lede" id="quiz-intro-text" style="margin-bottom: 16px;"></p>
-                <button type="button" class="btn btn-block btn-between" id="quiz-start">
-                    <span id="quiz-start-label">Commencer le quiz</span>
-                    <svg class="arrow" viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M0 7h20M14 1l6 6-6 6"/></svg>
-                </button>
-            </div>
-            <div id="quiz-game" hidden>
-                <div class="q-head">
-                    <span class="q-num" id="q-num">01</span>
-                    <span class="q-meta">question<br>sur <span id="q-total">34</span></span>
-                    <span class="q-diff" id="q-diff"></span>
-                </div>
-                <h2 class="q-text" id="q-text"></h2>
-                <div class="answers" id="q-answers" role="group" aria-label="Réponses"></div>
-                <div class="feedback" id="q-feedback" role="status" aria-live="polite"></div>
-            </div>
-        </section>
-
         <!-- CULTURE G -->
         <section id="culture-g" class="section" aria-labelledby="cg-title">
             <div id="cg-home">
@@ -291,6 +263,17 @@
             <div id="pique-body"></div>
         </section>
 
+        <!-- TORTILLA CHALLENGE : des duels, par tirage au sort -->
+        <section id="tortilla" class="section" aria-labelledby="tortilla-title">
+            <div class="page-head">
+                <div class="page-head-row"><p class="kicker blue" id="tortilla-kicker">En attente</p><p class="kicker">Mes duels · <span id="tortilla-score">0 pt</span></p></div>
+                <h1 class="headline" id="tortilla-title">Tortilla<br><em>challenge</em></h1>
+            </div>
+            <div class="admin-block blind-remote" id="tortilla-remote" hidden></div>
+            <p class="kicker" id="tortilla-players-view" hidden style="margin-bottom: 10px;">Ce que voient les joueurs</p>
+            <div id="tortilla-body"></div>
+        </section>
+
         <!-- COSTUME -->
         <section id="costume" class="section" aria-labelledby="costume-title">
             <div class="page-head">
@@ -324,11 +307,11 @@
                 <button type="button" class="lb-tab active" data-lb="total">Général</button>
                 <button type="button" class="lb-tab" data-lb="home" id="lb-tab-home" hidden><span class="place-name">Jarrie</span></button>
                 <button type="button" class="lb-tab" data-lb="teams" id="lb-tab-teams" hidden>Équipes</button>
-                <button type="button" class="lb-tab" data-lb="quiz">Quiz</button>
                 <button type="button" class="lb-tab" data-lb="culture">Culture G</button>
                 <button type="button" class="lb-tab" data-lb="blind">Blind test</button>
                 <button type="button" class="lb-tab" data-lb="karaoke">Karaoké</button>
                 <button type="button" class="lb-tab" data-lb="pique" hidden>Ça pique</button>
+                <button type="button" class="lb-tab" data-lb="tortilla" hidden>Tortilla</button>
                 <button type="button" class="lb-tab" data-lb="costume">Costume</button>
             </div>
             <div class="lb-where" id="lb-mode" role="group" aria-label="Épreuves prises en compte">
@@ -360,14 +343,14 @@
             </ul>
             <h2 class="subhead">Jeux</h2>
             <ul class="rules">
-                <li><span>Quiz Miss France (3 meilleurs scores)</span><strong>15 · 10 · 5</strong></li>
                 <li><span>Culture G (3 meilleurs scores)</span><strong>15 · 10 · 5</strong></li>
                 <li><span>Chaque blind test, il y en a deux (3 meilleurs scores) · sur place</span><strong>15 · 10 · 5</strong></li>
                 <li><span>Miss Karaoké (3 meilleures notes du public) · sur place</span><strong>15 · 10 · 5</strong></li>
                 <li id="rules-pique" hidden><span>Ça pique : chaque piment réussi, du n° 1 au n° <span class="pique-count">8</span> · sur place, par tirage au sort</span><strong id="rules-pique-pts">2 à 12</strong></li>
+                <li id="rules-tortilla" hidden><span>Tortilla challenge : chaque duel gagné · sur place, par tirage au sort</span><strong id="rules-tortilla-pts">7 pts</strong></li>
                 <li><span>Meilleur costume (3 plus votés)</span><strong>30 · 20 · 10</strong></li>
             </ul>
-            <div class="rules-total"><span class="kicker">Maximum possible</span><span class="serif"><span class="rules-max">310</span> pts</span></div>
+            <div class="rules-total"><span class="kicker" id="rules-max-label">Maximum possible</span><span class="serif"><span class="rules-max">310</span> pts</span></div>
             <p class="hint">Les pronostics se verrouillent étape par étape, au moment où les résultats officiels tombent pendant l'émission. Les ex-æquo partagent la même place.</p>
         </section>
 
@@ -398,17 +381,29 @@
                 <p class="hint">Démarrer la soirée, valider les piments, régler le rythme des tirages au sort : tout se pilote depuis la rubrique.</p>
                 <button type="button" class="btn btn-ghost btn-block" data-go="pique">Ouvrir la télécommande</button>
             </div>
+            <div class="admin-block" id="admin-tortilla" hidden>
+                <h3>Tortilla <em>challenge</em></h3>
+                <p class="hint">Démarrer les duels, désigner les vainqueurs, régler le rythme des tirages : tout se pilote depuis la rubrique.</p>
+                <button type="button" class="btn btn-ghost btn-block" data-go="tortilla">Ouvrir la télécommande</button>
+            </div>
             <div class="admin-block" id="admin-games"></div>
             <div class="admin-block" id="admin-players">
                 <h3>Les <em>joueurs</em></h3>
-                <p class="hint">Renommer, retirer une photo de costume ou supprimer un joueur.</p>
+                <p class="hint">Renommer, remettre un joueur à zéro, retirer une photo de costume ou supprimer un compte.</p>
                 <button type="button" class="btn btn-ghost btn-sm" id="admin-load-users">Afficher les joueurs</button>
                 <div id="admin-users-list"></div>
             </div>
+            <div class="admin-block" id="admin-reset-games">
+                <h3>Remise à zéro <em>par épreuve</em></h3>
+                <p class="hint">Efface les réponses et les points d'une épreuve pour tout le monde. Les comptes, les photos de costume et les résultats officiels restent en place. Pour un seul joueur, passe par « Les joueurs » juste au-dessus.</p>
+                <select class="select" id="admin-reset-game" aria-label="Épreuve à remettre à zéro"></select>
+                <button type="button" class="btn btn-ghost btn-block" id="admin-reset-game-go" style="margin-top: 10px;">Remettre cette épreuve à zéro</button>
+            </div>
             <div class="admin-block" id="admin-danger">
-                <h3>Remise à <em>zéro</em></h3>
-                <p class="hint">Supprime tous les joueurs (sauf les admins), les scores, pronostics, réponses, photos et résultats officiels. À faire une seule fois, après tes tests et avant d'envoyer le lien aux invités.</p>
-                <button type="button" class="btn btn-danger btn-block" id="admin-reset-all">Tout réinitialiser</button>
+                <h3>Remise à zéro <em>générale</em></h3>
+                <p class="hint">Deux niveaux. Le premier remet toutes les épreuves à zéro mais garde les joueurs inscrits. Le second supprime aussi les joueurs (sauf les admins), les photos et les résultats officiels : à faire une seule fois, après tes tests et avant d'envoyer le lien aux invités.</p>
+                <button type="button" class="btn btn-ghost btn-block" id="admin-reset-scores">Remettre toutes les épreuves à zéro</button>
+                <button type="button" class="btn btn-danger btn-block" id="admin-reset-all" style="margin-top: 10px;">Tout supprimer, joueurs compris</button>
             </div>
         </section>
     </main>
@@ -419,8 +414,6 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5" y="3" width="14" height="18"/><path d="M8 7h8M8 11h8M8 15h5"/></svg>La Une</button>
             <button type="button" class="nav-btn" data-go="pronostics">
                 <svg viewBox="0 0 44 30" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" aria-hidden="true"><path d="M4 26 L2 8 L13 17 L22 3 L31 17 L42 8 L40 26 Z"/></svg>Pronos</button>
-            <button type="button" class="nav-btn" data-go="quiz">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><circle cx="12" cy="17" r="0.6" fill="currentColor"/></svg>Quiz</button>
             <button type="button" class="nav-btn" data-go="culture-g">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5C6.5 4 9.5 4 12 5.5v14C9.5 18 6.5 18 4 19.5z"/><path d="M20 5.5C17.5 4 14.5 4 12 5.5v14c2.5-1.5 5.5-1.5 8 0z"/></svg>Culture G</button>
             <button type="button" class="nav-btn" data-go="costume">
@@ -439,6 +432,7 @@
     <script src="blind.js"></script>
     <script src="karaoke.js"></script>
     <script src="pique.js"></script>
+    <script src="tortilla.js"></script>
     <script src="costume.js"></script>
     <script src="leaderboard.js"></script>
     <script src="admin.js"></script>

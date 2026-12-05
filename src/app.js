@@ -23,7 +23,7 @@ const EDITION_ID = String(process.env.EDITION || '2027');
 const edition = EDITIONS[EDITION_ID];
 if (!edition) throw new Error(`Édition inconnue : ${EDITION_ID}`);
 
-const { candidates, quizQuestions, cultureGQuestions } = edition;
+const { candidates, cultureGQuestions } = edition;
 const YEAR = edition.year;
 const SEMI = Number(edition.semiFinalists) || 15; // nombre de qualifiées au premier tour
 const candidateNames = new Set(candidates.map(c => c.name));
@@ -271,7 +271,6 @@ function validateCandidateList(list, size, { exact = false, allowed = candidateN
 const validCandidateOrNull = (name, allowed = candidateNames) =>
   (typeof name === 'string' && allowed.has(name)) ? name : (name ? undefined : null);
 
-const publicQuizQuestion = ({ correct, ...q }) => q;
 const publicCultureGQuestion = (q) => {
   const { correct, info, bonus, ...rest } = q;
   return bonus ? { ...rest, bonus: { question: bonus.question, points: bonus.points } } : rest;
@@ -294,7 +293,7 @@ const photoUrl = (userId, version) => (version ? `/api/photos/${userId}?v=${vers
 
 const SCORING = { top15: 5, bonusTop15: 10, top5: 8, bonusTop5: 20, finalPosition: 8, pronoOr: 80 };
 
-const recomputeTotals = (tx) => tx`update scores set total_score = quiz_score + culture_g_score + pronostics_score + defis_score + blind_points + karaoke_points + pique_points`;
+const recomputeTotals = (tx) => tx`update scores set total_score = culture_g_score + pronostics_score + defis_score + blind_points + karaoke_points + pique_points + tortilla_points`;
 
 const bonusTop5Won = (prono, official) => Boolean(prono.bonus_top5)
   && (official.top15 || []).includes(prono.bonus_top5) && !(official.top5 || []).includes(prono.bonus_top5);
@@ -354,10 +353,6 @@ async function awardByRank(tx, rows, column, pointsTable) {
   return awarded;
 }
 
-const recalculateQuizPoints = () => sql.begin(async tx => awardByRank(tx, await tx`
-  select u.id, u.pseudo::text as pseudo, s.quiz_correct as v from users u join scores s on u.id = s.user_id
-  where s.quiz_correct > 0 order by s.quiz_correct desc`, 'quiz_score', [15, 10, 5]));
-
 const recalculateCultureGPoints = () => sql.begin(async tx => awardByRank(tx, await tx`
   select u.id, u.pseudo::text as pseudo, s.culture_g_correct as v from users u join scores s on u.id = s.user_id
   where s.culture_g_correct > 0 order by s.culture_g_correct desc`, 'culture_g_score', [15, 10, 5]));
@@ -378,6 +373,7 @@ app.get('/api/edition', wrap(async (req, res) => {
     teams: TEAMS,
     theme: edition.theme || null,
     pique: PIQUE ? { name: PIQUE.name || 'Ça pique', count: PEPPERS.length, maxPoints: PIQUE_MAX } : null,
+    tortilla: TORTILLA ? { name: TORTILLA.name, points: TORTILLA_POINTS } : null,
     pushKey: VAPID ? VAPID.publicKey : null,
     year: YEAR,
     semiFinalists: SEMI,
@@ -385,7 +381,6 @@ app.get('/api/edition', wrap(async (req, res) => {
     venue: edition.venue,
     cultureGLabel: edition.cultureGLabel,
     candidatesCount: candidates.length,
-    quizCount: quizQuestions.length,
     cultureGCount: cultureGTotalQuestions,
     cultureGMaxPoints: cultureGTotalPoints
   });
@@ -510,51 +505,6 @@ app.get('/api/me', requireAuth, wrap(async (req, res) => {
     user: { id: req.user.id, pseudo: req.user.pseudo, is_admin: req.user.is_admin ? 1 : 0, isAdmin: req.user.is_admin, location: req.user.location || null, team: req.user.team || null, avatar: null },
     partyCode: PARTY_CODE || null,
     score
-  });
-}));
-
-// ============================================
-// ROUTES : QUIZ
-// ============================================
-
-app.get('/api/quiz/questions', requireAuth, wrap(async (req, res) => {
-  const answered = new Set((await sql`select question_id from quiz_answers where user_id = ${req.user.id}`).map(a => a.question_id));
-  const unanswered = quizQuestions.filter(q => !answered.has(q.id));
-  res.json({
-    questions: unanswered.map(publicQuizQuestion),
-    totalQuestions: quizQuestions.length,
-    answeredCount: answered.size,
-    isCompleted: unanswered.length === 0
-  });
-}));
-
-app.post('/api/quiz/answer', requireAuth, wrap(async (req, res) => {
-  const questionId = Number(req.body.questionId);
-  const answer = Number(req.body.answer);
-  const question = quizQuestions.find(q => q.id === questionId);
-  if (!question) return res.status(404).json({ error: 'Question non trouvée' });
-  const isCorrect = Number.isInteger(answer) && answer === question.correct;
-
-  const inserted = await sql.begin(async tx => {
-    const r = await tx`insert into quiz_answers (user_id, question_id, answer, is_correct, points)
-      values (${req.user.id}, ${questionId}, ${String(answer)}, ${isCorrect}, ${isCorrect ? 1 : 0})
-      on conflict do nothing`;
-    if (r.count === 0) return false;
-    if (isCorrect) await tx`update scores set quiz_correct = quiz_correct + 1 where user_id = ${req.user.id}`;
-    return true;
-  });
-  if (!inserted) return res.status(400).json({ error: 'Tu as déjà répondu à cette question' });
-
-  await recalculateQuizPoints();
-  res.json({ correct: isCorrect, correctAnswer: question.answers[question.correct] });
-}));
-
-app.get('/api/quiz/score', requireAuth, wrap(async (req, res) => {
-  const answers = await sql`select is_correct, points from quiz_answers where user_id = ${req.user.id}`;
-  res.json({
-    totalAnswers: answers.length,
-    correctAnswers: answers.filter(a => a.is_correct).length,
-    totalPoints: answers.reduce((s, a) => s + (a.points || 0), 0)
   });
 }));
 
@@ -1273,7 +1223,6 @@ function dailyMessage(days, open) {
   ];
   const opened = [
     `Tes pronostics sont faits ? Le Top ${SEMI} et le prono d'or t'attendent.`,
-    'Un petit quiz Miss France pour grimper au classement ?',
     'Le vrai test de culture générale des candidates : oseras-tu ?',
     theme ? `Thème de la soirée : ${theme}. Pense à poster ton look.` : 'Pense à poster ton look pour le concours.'
   ];
@@ -1397,12 +1346,14 @@ async function piqueTick() {
     where id = 1 and pique->>'nextAt' = ${String(st.nextAt)} returning id`;
   if (!claimed.length) return;
   if (await piquePending()) { await savePique({ ...st, nextAt: null }); return; }
+  if (TORTILLA && await tortillaPending()) return; // un duel de tortilla est en cours : on réessaie dans 2 minutes
   await piqueDraw(st);
 }
 
 // Appelé chaque minute par un cron (Supabase pg_cron) : sans effet tant qu'aucun tirage n'est dû
 app.get('/api/pique/tick', wrap(async (req, res) => {
   await piqueTick();
+  await tortillaTick();
   res.json({ ok: true });
 }));
 
@@ -1442,12 +1393,160 @@ app.post('/api/pique/out', requireAuth, wrap(async (req, res) => {
 }));
 
 // ============================================
+// TORTILLA CHALLENGE : un duel entre deux personnes sur place, tirées au sort (même mécanique que Ça pique).
+// De l'eau plein la bouche, un chifoumi : le gagnant met une claque de tortilla à l'autre, qui ne doit pas rire.
+// Celui qui rit (et recrache son eau) a perdu ; le vainqueur du duel gagne edition.tortilla.points (7).
+// État : official_results.tortilla = { status, startedAt, nextAt, min, max } ; duels : table tortilla_duels
+// (un seul « pending » à la fois). Le cron de Ça pique (/api/pique/tick) déclenche aussi ces tirages.
+// ============================================
+
+const TORTILLA = edition.tortilla ? { name: 'Tortilla challenge', ...edition.tortilla } : null;
+const TORTILLA_POINTS = TORTILLA ? Number(TORTILLA.points) || 7 : 0;
+function tortillaState(official) {
+  const raw = official?.tortilla || {};
+  const min = piqueMinutes(raw.min, TORTILLA?.interval?.min || 15);
+  const max = Math.max(min, piqueMinutes(raw.max, TORTILLA?.interval?.max || 30));
+  return { status: raw.status === 'running' || raw.status === 'paused' ? raw.status : 'idle', startedAt: raw.startedAt || null, nextAt: Number(raw.nextAt) || null, min, max };
+}
+const saveTortilla = (st) => sql`update official_results set tortilla = ${sql.json(st)} where id = 1`;
+
+const tortillaPending = async () => (await sql`
+  select d.id, d.a_id, d.b_id, d.winner_id, d.status, d.points, ua.pseudo::text as a_pseudo, ub.pseudo::text as b_pseudo
+  from tortilla_duels d join users ua on ua.id = d.a_id join users ub on ub.id = d.b_id
+  where d.status = 'pending' order by d.id desc limit 1`)[0] || null;
+const tortillaRecent = (limit) => sql`
+  select d.id, d.a_id, d.b_id, d.winner_id, d.status, d.points, ua.pseudo::text as a_pseudo, ub.pseudo::text as b_pseudo
+  from tortilla_duels d join users ua on ua.id = d.a_id join users ub on ub.id = d.b_id
+  where d.status <> 'pending' order by d.resolved_at desc, d.id desc limit ${limit}`;
+
+// Les joueurs sur place : nombre de duels joués, de victoires, et points
+const tortillaPlayers = async () => (await sql`
+  select u.id, u.pseudo::text as pseudo, u.tortilla_out as out,
+         (select count(*) from tortilla_duels d where d.a_id = u.id or d.b_id = u.id) as duels,
+         (select count(*) from tortilla_duels d where d.winner_id = u.id and d.status = 'won') as wins,
+         (select coalesce(sum(d.points), 0) from tortilla_duels d where d.winner_id = u.id and d.status = 'won') as points
+  from users u where u.location is distinct from 'away'
+  order by 6 desc, 5 desc, u.pseudo asc`)
+  .map(p => ({ id: p.id, pseudo: p.pseudo, out: Boolean(p.out), duels: Number(p.duels), wins: Number(p.wins), points: Number(p.points) }));
+
+async function recalculateTortillaPoints() {
+  await sql.begin(async tx => {
+    await tx`update scores set tortilla_points = coalesce((select sum(d.points) from tortilla_duels d where d.winner_id = scores.user_id and d.status = 'won'), 0)`;
+    await recomputeTotals(tx);
+  });
+}
+
+async function tortillaNotify(a, b) {
+  const subs = await sql`
+    select s.endpoint, s.p256dh, s.auth, s.user_id from push_subs s join users u on u.id = s.user_id
+    where u.is_admin or u.location is distinct from 'away'`;
+  const common = { tag: 'tortilla', url: '/app.html#tortilla' };
+  const mine = (me, other) => pushSend(subs.filter(s => s.user_id === me.id), { ...common, title: '🫓 Tortilla challenge : c\'est ton tour !', body: `Duel contre ${other.pseudo}. De l'eau plein la bouche, et surtout ne ris pas : ${TORTILLA_POINTS} pts pour le vainqueur.` });
+  await Promise.all([
+    mine(a, b), mine(b, a),
+    pushSend(subs.filter(s => s.user_id !== a.id && s.user_id !== b.id), { ...common, title: '🫓 Tortilla challenge : duel !', body: `${a.pseudo} contre ${b.pseudo}. Tous au salon.` })
+  ]);
+}
+
+// Tirage pondéré : ceux qui ont le moins joué ont plus de chances
+function tortillaPick(pool) {
+  const most = Math.max(...pool.map(p => p.duels));
+  const weights = pool.map(p => most - p.duels + 1);
+  let roll = crypto.randomInt(weights.reduce((x, y) => x + y, 0));
+  for (let i = 0; i < pool.length; i++) { if (roll < weights[i]) return pool[i]; roll -= weights[i]; }
+  return pool[0];
+}
+
+// Tire deux personnes au sort. On évite de rejouer tout de suite la même affiche (`avoid`, sinon le dernier duel).
+async function tortillaDraw(st, { avoid = null } = {}) {
+  const players = (await tortillaPlayers()).filter(p => !p.out);
+  if (players.length < 2) return null;
+  if (!avoid) {
+    const [last] = await sql`select a_id, b_id from tortilla_duels order by id desc limit 1`;
+    if (last) avoid = [last.a_id, last.b_id];
+  }
+  const first = tortillaPick(players);
+  let others = players.filter(p => p.id !== first.id);
+  if (avoid && avoid.includes(first.id)) {
+    const fresh = others.filter(p => !avoid.includes(p.id));
+    if (fresh.length) others = fresh;
+  }
+  const second = tortillaPick(others);
+  const [a, b] = crypto.randomInt(2) ? [first, second] : [second, first];
+  let duel;
+  try {
+    [duel] = await sql`insert into tortilla_duels (a_id, b_id) values (${a.id}, ${b.id}) returning id`;
+  } catch (e) {
+    if (e.code === '23505') return null; // un duel est déjà en attente
+    throw e;
+  }
+  await saveTortilla({ ...st, nextAt: null });
+  await tortillaNotify(a, b);
+  return { id: duel.id, a: a.pseudo, b: b.pseudo };
+}
+
+async function tortillaTick() {
+  if (!TORTILLA) return;
+  const st = tortillaState(await getOfficial());
+  if (st.status !== 'running' || !st.nextAt || Date.now() < st.nextAt) return;
+  const claimed = await sql`update official_results set tortilla = ${sql.json({ ...st, nextAt: Date.now() + 120000 })}
+    where id = 1 and tortilla->>'nextAt' = ${String(st.nextAt)} returning id`;
+  if (!claimed.length) return;
+  if (await tortillaPending()) { await saveTortilla({ ...st, nextAt: null }); return; }
+  if (PIQUE && await piquePending()) return; // un piment est en cours de dégustation : on réessaie dans 2 minutes
+  await tortillaDraw(st);
+}
+
+// Après une suppression (joueur, remise à zéro d'un joueur) : si le tirage en attente a disparu, on relance le minuteur
+async function rearmDraws() {
+  const official = await getOfficial();
+  if (PIQUE) { const st = piqueState(official); if (st.status === 'running' && !st.nextAt && !await piquePending()) await savePique({ ...st, nextAt: piqueDelay(st) }); }
+  if (TORTILLA) { const st = tortillaState(official); if (st.status === 'running' && !st.nextAt && !await tortillaPending()) await saveTortilla({ ...st, nextAt: piqueDelay(st) }); }
+}
+
+const tortillaDuelView = (d, meId) => ({
+  id: d.id, status: d.status, points: d.points || 0,
+  a: { pseudo: d.a_pseudo, me: d.a_id === meId }, b: { pseudo: d.b_pseudo, me: d.b_id === meId },
+  me: d.a_id === meId || d.b_id === meId,
+  winner: d.status !== 'won' ? null : d.winner_id === d.a_id ? 'a' : 'b'
+});
+
+app.get('/api/tortilla', requireAuth, wrap(async (req, res) => {
+  if (!TORTILLA) return res.json({ enabled: false });
+  const base = { enabled: true, name: TORTILLA.name, points: TORTILLA_POINTS };
+  if (!req.user.is_admin && req.user.location === 'away') return res.json({ ...base, away: true, status: 'idle', current: null, last: null, ranking: [], history: [], me: null });
+  await tortillaTick().catch(e => console.error('Tortilla, tirage automatique :', e));
+  const st = tortillaState(await getOfficial());
+  const players = await tortillaPlayers();
+  const pending = await tortillaPending();
+  const recent = await tortillaRecent(40);
+  const mine = players.find(p => p.id === req.user.id);
+  res.json({
+    ...base,
+    status: st.status,
+    me: mine ? { duels: mine.duels, wins: mine.wins, points: mine.points, out: mine.out } : null,
+    current: pending ? tortillaDuelView(pending, req.user.id) : null,
+    last: recent[0] ? tortillaDuelView(recent[0], req.user.id) : null,
+    ranking: players.filter(p => p.duels > 0).map(p => ({ pseudo: p.pseudo, duels: p.duels, wins: p.wins, points: p.points, me: p.id === req.user.id })),
+    players: players.filter(p => !p.out).length,
+    history: recent.map(d => tortillaDuelView(d, req.user.id))
+  });
+}));
+
+app.post('/api/tortilla/out', requireAuth, wrap(async (req, res) => {
+  if (!TORTILLA) return res.status(404).json({ error: 'Pas de Tortilla challenge' });
+  const out = req.body.out === true;
+  await sql`update users set tortilla_out = ${out} where id = ${req.user.id}`;
+  res.json({ success: true, out });
+}));
+
+// ============================================
 // ROUTES : CLASSEMENT
 // ============================================
 
 app.get('/api/leaderboard', requireAuth, wrap(async (req, res) => {
   res.json(await sql`
-    select u.pseudo::text as pseudo, u.location, u.team, s.user_id, s.quiz_score, s.culture_g_score, s.pronostics_score, s.defis_score, s.blind_points, s.karaoke_points, s.pique_points, s.total_score
+    select u.pseudo::text as pseudo, u.location, u.team, s.user_id, s.culture_g_score, s.pronostics_score, s.defis_score, s.blind_points, s.karaoke_points, s.pique_points, s.tortilla_points, s.total_score
     from scores s join users u on s.user_id = u.id
     order by s.total_score desc, u.pseudo asc`);
 }));
@@ -1768,6 +1867,161 @@ admin.post('/pique', wrap(async (req, res) => {
   res.json({ ...(await adminPiqueView()), message });
 }));
 
+// Télécommande du Tortilla challenge
+const adminTortillaView = async () => {
+  const st = tortillaState(await getOfficial());
+  const pending = await tortillaPending();
+  const players = await tortillaPlayers();
+  const [last] = await tortillaRecent(1);
+  const brief = (d) => ({ id: d.id, a: d.a_pseudo, b: d.b_pseudo, status: d.status, winner: d.status !== 'won' ? null : d.winner_id === d.a_id ? d.a_pseudo : d.b_pseudo });
+  return {
+    enabled: true, status: st.status, min: st.min, max: st.max, nextAt: st.nextAt, startedAt: st.startedAt, now: Date.now(), points: TORTILLA_POINTS,
+    pending: pending ? brief(pending) : null, last: last ? brief(last) : null, players
+  };
+};
+
+admin.get('/tortilla', wrap(async (req, res) => {
+  if (!TORTILLA) return res.json({ enabled: false });
+  await tortillaTick().catch(e => console.error('Tortilla, tirage automatique :', e));
+  res.json(await adminTortillaView());
+}));
+
+admin.post('/tortilla', wrap(async (req, res) => {
+  if (!TORTILLA) return res.status(404).json({ error: 'Pas de Tortilla challenge' });
+  const st = tortillaState(await getOfficial());
+  const pending = await tortillaPending();
+  const action = req.body.action;
+  const mine = pending && pending.id === Number(req.body.id);
+  const stale = () => res.status(409).json({ error: "Action impossible à cette étape (l'écran n'était peut-être plus à jour)." });
+  let message = null;
+
+  if (action === 'start' && st.status === 'idle') {
+    await saveTortilla({ ...st, status: 'running', startedAt: Date.now(), nextAt: pending ? null : piqueDelay(st) });
+    message = 'C\'est parti : le premier duel tombera tout seul.';
+  } else if (action === 'pause' && st.status === 'running') {
+    await saveTortilla({ ...st, status: 'paused', nextAt: null });
+  } else if (action === 'resume' && st.status === 'paused') {
+    await saveTortilla({ ...st, status: 'running', nextAt: pending ? null : piqueDelay(st) });
+  } else if (action === 'interval') {
+    const min = piqueMinutes(req.body.min, null);
+    const max = piqueMinutes(req.body.max, null);
+    if (!min || !max || max < min) return res.status(400).json({ error: 'Rythme invalide : entre 1 et 180 minutes, le minimum avant le maximum.' });
+    const next = { ...st, min, max };
+    if (st.status === 'running' && st.nextAt) next.nextAt = piqueDelay(next);
+    await saveTortilla(next);
+    message = `Un duel toutes les ${min} à ${max} minutes.`;
+  } else if (action === 'draw' && st.status !== 'idle' && !pending) {
+    const duel = await tortillaDraw(st);
+    if (!duel) return res.status(409).json({ error: 'Il faut au moins deux joueurs sur place dans le tirage.' });
+  } else if (action === 'win' && mine && (req.body.winner === 'a' || req.body.winner === 'b')) {
+    const winner = req.body.winner === 'a' ? pending.a_id : pending.b_id;
+    await sql`update tortilla_duels set status = 'won', winner_id = ${winner}, points = ${TORTILLA_POINTS}, resolved_at = now() where id = ${pending.id} and status = 'pending'`;
+    await recalculateTortillaPoints();
+    if (st.status === 'running') await saveTortilla({ ...st, nextAt: piqueDelay(st) });
+  } else if (action === 'tie' && mine) {
+    // Les deux ont ri (ou personne) : pas de vainqueur, pas de points
+    await sql`update tortilla_duels set status = 'draw', winner_id = null, points = 0, resolved_at = now() where id = ${pending.id} and status = 'pending'`;
+    if (st.status === 'running') await saveTortilla({ ...st, nextAt: piqueDelay(st) });
+  } else if (action === 'skip' && mine) {
+    await sql`delete from tortilla_duels where id = ${pending.id}`;
+    const duel = await tortillaDraw(st, { avoid: [pending.a_id, pending.b_id] });
+    if (!duel && st.status === 'running') await saveTortilla({ ...st, nextAt: piqueDelay(st) });
+  } else if (action === 'undo' && !pending) {
+    const [last] = await sql`select id from tortilla_duels where status <> 'pending' order by resolved_at desc, id desc limit 1`;
+    if (!last) return stale();
+    await sql`update tortilla_duels set status = 'pending', winner_id = null, points = 0, resolved_at = null where id = ${last.id}`;
+    await recalculateTortillaPoints();
+    await saveTortilla({ ...st, nextAt: null });
+  } else if (action === 'out') {
+    const [target] = await sql`update users set tortilla_out = ${req.body.out === true} where id = ${Number(req.body.userId)} returning id`;
+    if (!target) return res.status(404).json({ error: 'Joueur non trouvé' });
+  } else if (action === 'reset') {
+    await resetGames(['tortilla']);
+    message = 'Le Tortilla challenge est remis à zéro.';
+  } else {
+    return stale();
+  }
+  res.json({ ...(await adminTortillaView()), message });
+}));
+
+// ---------- Remises à zéro : une épreuve, toutes les épreuves, ou un seul joueur ----------
+// Les comptes, les photos de costume et les résultats officiels ne sont jamais touchés ici.
+const RESET_GAMES = {
+  pronostics: 'Les pronostics', culture: 'La Culture G', blind: 'Le blind test', karaoke: 'Miss Karaoké',
+  ...(PIQUE ? { pique: PIQUE.name || 'Ça pique' } : {}), ...(TORTILLA ? { tortilla: TORTILLA.name } : {}), costume: 'Les votes du costume'
+};
+async function resetGames(games) {
+  const official = await getOfficial();
+  await sql.begin(async tx => {
+    for (const g of games) {
+      if (g === 'pronostics') { await tx`delete from pronostics`; await tx`update scores set pronostics_score = 0`; }
+      if (g === 'culture') { await tx`delete from culture_g_answers`; await tx`update scores set culture_g_score = 0, culture_g_correct = 0`; }
+      if (g === 'costume') { await tx`delete from costume_votes`; await tx`update scores set defis_score = 0`; }
+      if (g === 'blind') {
+        await tx`delete from blind_answers`;
+        await tx`update official_results set blind = ${tx.json({ test: 0, phase: 'idle', index: -1, done: [] })} where id = 1`;
+        await tx`update scores set blind_points = 0, blind_score = 0`;
+      }
+      if (g === 'karaoke') { await tx`delete from karaoke_rounds`; await tx`update scores set karaoke_points = 0`; }
+      if (g === 'pique') {
+        const st = piqueState(official);
+        await tx`delete from pique_draws`;
+        await tx`update official_results set pique = ${tx.json({ status: 'idle', startedAt: null, nextAt: null, min: st.min, max: st.max })} where id = 1`;
+        await tx`update scores set pique_points = 0`;
+      }
+      if (g === 'tortilla') {
+        const st = tortillaState(official);
+        await tx`delete from tortilla_duels`;
+        await tx`update official_results set tortilla = ${tx.json({ status: 'idle', startedAt: null, nextAt: null, min: st.min, max: st.max })} where id = 1`;
+        await tx`update scores set tortilla_points = 0`;
+      }
+    }
+    await recomputeTotals(tx);
+  });
+}
+
+admin.post('/reset-game', wrap(async (req, res) => {
+  const game = String(req.body.game || '');
+  if (game === 'all') {
+    await resetGames(Object.keys(RESET_GAMES));
+    return res.json({ success: true, message: 'Toutes les épreuves sont remises à zéro. Les joueurs restent inscrits.' });
+  }
+  if (!RESET_GAMES[game]) return res.status(400).json({ error: 'Épreuve inconnue' });
+  await resetGames([game]);
+  res.json({ success: true, message: `${RESET_GAMES[game]} : remis à zéro.` });
+}));
+
+// Un seul joueur : comme s'il venait de s'inscrire (son compte et sa photo de costume restent)
+admin.post('/users/:id/reset', wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const [user] = await sql`select pseudo::text as pseudo from users where id = ${id}`;
+  if (!user) return res.status(404).json({ error: 'Joueur non trouvé' });
+  await sql.begin(async tx => {
+    await tx`delete from pronostics where user_id = ${id}`;
+    await tx`delete from quiz_answers where user_id = ${id}`;
+    await tx`delete from culture_g_answers where user_id = ${id}`;
+    await tx`delete from blind_answers where user_id = ${id}`;
+    await tx`delete from costume_votes where voter_id = ${id} or voted_for = ${id}`;
+    await tx`delete from pique_draws where user_id = ${id}`;
+    await tx`delete from tortilla_duels where a_id = ${id} or b_id = ${id}`;
+    await tx`delete from karaoke_votes where voter_id = ${id}`;
+    // Karaoké : il disparaît des passages où il a chanté ; un passage sans plus personne est supprimé
+    await tx`update karaoke_rounds set singers = coalesce((select jsonb_agg(x) from jsonb_array_elements(singers) x where x->>'id' is distinct from ${String(id)}), '[]'::jsonb)
+      where exists (select 1 from jsonb_array_elements(singers) x where x->>'id' = ${String(id)})`;
+    await tx`delete from karaoke_rounds where jsonb_array_length(singers) = 0`;
+    await tx`update scores set quiz_score = 0, quiz_correct = 0, culture_g_score = 0, culture_g_correct = 0, pronostics_score = 0,
+      defis_score = 0, blind_points = 0, blind_score = 0, karaoke_points = 0, pique_points = 0, tortilla_points = 0, total_score = 0 where user_id = ${id}`;
+  });
+  await recalculateCultureGPoints();
+  await recalculateCostumePoints();
+  if (BLIND && blindState(await getOfficial()).done.length) await recalculateBlindPoints();
+  await recalculateKaraokePoints();
+  if (PIQUE) await piqueAfterChange();
+  if (TORTILLA) await recalculateTortillaPoints();
+  await rearmDraws();
+  res.json({ success: true, message: `${user.pseudo} repart de zéro.` });
+}));
+
 admin.post('/app-open', wrap(async (req, res) => {
   const open = req.body.open === true;
   await sql`update official_results set app_open = ${open} where id = 1`;
@@ -1804,7 +2058,7 @@ admin.get('/stats', wrap(async (req, res) => {
 admin.get('/users', wrap(async (req, res) => {
   const rows = await sql`
     select u.id, u.pseudo::text as pseudo, u.is_admin, u.location, u.team, u.costume_photo_public, p.version,
-           s.total_score, s.quiz_score, s.pronostics_score, s.culture_g_score, s.defis_score
+           s.total_score, s.pronostics_score, s.culture_g_score, s.defis_score
     from users u left join scores s on u.id = s.user_id left join costume_photos p on p.user_id = u.id
     order by u.pseudo`;
   res.json(rows.map(({ version, ...r }) => ({ ...r, is_admin: r.is_admin ? 1 : 0, costume_photo: photoUrl(r.id, version) })));
@@ -1939,12 +2193,13 @@ admin.delete('/users/:id', wrap(async (req, res) => {
   if (user.is_admin) return res.status(403).json({ error: 'Impossible de supprimer un administrateur' });
   await sql`delete from users where id = ${id}`; // cascade : scores, pronos, réponses, votes, photo
   await sql`delete from sessions where (sess->>'userId')::bigint = ${id}`;
-  await recalculateQuizPoints();
   await recalculateCultureGPoints();
   await recalculateCostumePoints();
   if (BLIND && blindState(await getOfficial()).done.length) await recalculateBlindPoints();
   await recalculateKaraokePoints();
   if (PIQUE) await piqueAfterChange();
+  if (TORTILLA) await recalculateTortillaPoints();
+  await rearmDraws();
   res.json({ success: true, message: `Joueur "${user.pseudo}" supprimé` });
 }));
 
@@ -2022,7 +2277,10 @@ admin.post('/reset-all-data', wrap(async (req, res) => {
     await tx`delete from costume_photos`;
     await tx`update users set costume_photo_public = false`;
     await tx`update scores set quiz_score = 0, quiz_correct = 0, culture_g_score = 0, culture_g_correct = 0,
-      pronostics_score = 0, defis_score = 0, blind_points = 0, karaoke_points = 0, pique_points = 0, total_score = 0`;
+      pronostics_score = 0, defis_score = 0, blind_points = 0, karaoke_points = 0, pique_points = 0, tortilla_points = 0, total_score = 0`;
+    await tx`delete from tortilla_duels`;
+    await tx`update users set tortilla_out = false`;
+    await tx`update official_results set tortilla = null where id = 1`;
     await tx`delete from pique_draws`;
     await tx`update users set pique_out = false`;
     await tx`update official_results set pique = null where id = 1`;

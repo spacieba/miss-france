@@ -1021,7 +1021,7 @@ a:hover { color: var(--ink); }
 .blind-pulse.pq-pulse span { background: var(--error); }
 .pq-ladder { list-style: none; margin: 8px 0 0; padding: 0; border-top: 1.5px solid var(--ink); }
 .pq-ladder li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.pq-ladder .r { width: 28px; font-family: var(--serif); font-size: 26px; line-height: 1; color: var(--ink-3); }
+.pq-ladder .r { flex: 0 0 28px; width: 28px; font-family: var(--serif); font-size: 26px; line-height: 1; color: var(--ink-3); }
 .pq-ladder .n { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .pq-ladder .n small { font-size: 12px; color: var(--ink-2); }
 .pq-ladder .p { font-weight: 700; white-space: nowrap; }
@@ -1042,3 +1042,12 @@ a:hover { color: var(--ink); }
 .pq-details[open] summary { margin-bottom: 10px; }
 .pq-rhythm { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; }
 .pq-rhythm .input { width: 76px; margin: 0 4px; }
+
+/* ---------- Tortilla challenge (duels par tirage au sort) : mêmes blocs que Ça pique, en bleu ---------- */
+.blind-banner.tt-banner { background: var(--blue); }
+.k-result.big.pq-current.tt-current { background: var(--blue); }
+.tt-current .k-winner small { display: block; margin: 4px 0; font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.8; }
+.blind-pulse.pq-pulse.tt-pulse span { background: var(--blue); }
+.pq-announce.tt-announce .reveal-flash .live, .pq-announce.tt-announce .reveal-gain.win { background: var(--blue); }
+.pq-announce.tt-announce .reveal-title em { color: var(--blue); }
+#admin-reset-games .select { width: 100%; }

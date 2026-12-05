@@ -1,94 +1,8 @@
 /* ============================================================
-   Jeux : quiz Miss France et questionnaire Culture G
+   Jeux : questionnaire Culture G
    ============================================================ */
 
-// ---------- Quiz ----------
-
-const Quiz = { data: null, index: 0, busy: false };
 const pad2 = (n) => String(n).padStart(2, '0');
-const DIFF_LABEL = { facile: 'Facile', moyen: 'Moyen', difficile: 'Difficile' };
-
-async function loadQuiz() {
-    const [score, data] = await Promise.all([api('/api/quiz/score'), api('/api/quiz/questions')]);
-    Quiz.data = data;
-    $('quiz-answered').textContent = score.totalAnswers;
-    $('quiz-correct').textContent = score.correctAnswers;
-    $('quiz-total').textContent = data.totalQuestions;
-    $('quiz-intro').hidden = false;
-    $('quiz-game').hidden = true;
-    const btn = $('quiz-start');
-    if (data.isCompleted) {
-        $('quiz-start-label').textContent = 'Quiz terminé';
-        btn.disabled = true;
-        $('quiz-intro-text').textContent = `Bravo, tu as répondu aux ${data.totalQuestions} questions avec ${score.correctAnswers} bonnes réponses. Rendez-vous au classement !`;
-    } else if (data.answeredCount > 0) {
-        $('quiz-start-label').textContent = `Reprendre (${data.answeredCount}/${data.totalQuestions})`;
-        btn.disabled = false;
-        $('quiz-intro-text').textContent = 'Une réponse validée est définitive : prends ton temps.';
-    } else {
-        $('quiz-start-label').textContent = 'Commencer le quiz';
-        btn.disabled = false;
-        $('quiz-intro-text').textContent = 'Une réponse validée est définitive : prends ton temps.';
-    }
-}
-App.loaders.quiz = loadQuiz;
-
-async function startQuiz() {
-    Quiz.data = await api('/api/quiz/questions');
-    if (Quiz.data.isCompleted) return loadQuiz();
-    Quiz.index = 0;
-    $('quiz-intro').hidden = true;
-    $('quiz-game').hidden = false;
-    showQuestion();
-}
-
-function showQuestion() {
-    const q = Quiz.data.questions[Quiz.index];
-    if (!q) return endQuiz();
-    Quiz.busy = false;
-    $('q-num').textContent = pad2(Quiz.data.answeredCount + Quiz.index + 1);
-    $('q-total').textContent = Quiz.data.totalQuestions;
-    $('q-diff').textContent = DIFF_LABEL[q.difficulty] || '';
-    $('q-text').textContent = q.question;
-    $('q-feedback').innerHTML = '';
-    $('q-answers').innerHTML = q.answers.map((a, i) => `
-        <button type="button" class="answer" data-i="${i}"><span class="letter">${'abcd'[i] || ''}</span><span>${escapeHtml(a)}</span></button>
-    `).join('');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-
-async function answerQuestion(i) {
-    if (Quiz.busy) return;
-    Quiz.busy = true;
-    const q = Quiz.data.questions[Quiz.index];
-    const buttons = [...$('q-answers').querySelectorAll('.answer')];
-    buttons.forEach(b => { b.disabled = true; });
-    try {
-        const result = await api('/api/quiz/answer', { method: 'POST', body: { questionId: q.id, answer: i } });
-        const correctIndex = q.answers.findIndex(a => a === result.correctAnswer);
-        if (correctIndex >= 0) buttons[correctIndex].classList.add('correct');
-        if (!result.correct) buttons[i].classList.add('wrong');
-        if (window.MFX) result.correct ? window.MFX.good() : window.MFX.bad();
-        $('q-feedback').innerHTML = result.correct
-            ? 'Bonne réponse.'
-            : `Raté. <span class="muted">La bonne réponse : ${escapeHtml(result.correctAnswer)}</span>`;
-    } catch (err) {
-        toast(err.message, 'error');
-    }
-    const last = Quiz.index >= Quiz.data.questions.length - 1;
-    $('q-feedback').insertAdjacentHTML('beforeend', `
-        <button type="button" class="btn btn-block btn-between" id="q-next" style="margin-top: 16px;">
-            <span>${last ? 'Voir mon résultat' : 'Question suivante'}</span>${ARROW}
-        </button>`);
-    $('q-next').addEventListener('click', () => { Quiz.index++; showQuestion(); });
-    $('q-next').focus();
-}
-
-async function endQuiz() {
-    await loadQuiz();
-    refreshScore().catch(() => {});
-    toast('Quiz terminé, bravo !', 'success');
-}
 
 // ---------- Culture G ----------
 
@@ -213,11 +127,6 @@ async function submitCategory() {
 }
 
 document.addEventListener('app:ready', () => {
-    $('quiz-start').addEventListener('click', () => startQuiz().catch(err => toast(err.message, 'error')));
-    $('q-answers').addEventListener('click', (e) => {
-        const b = e.target.closest('.answer');
-        if (b && !b.disabled) answerQuestion(Number(b.dataset.i));
-    });
     $('cg-categories').addEventListener('click', (e) => {
         const b = e.target.closest('.cg-cat');
         if (b && !b.disabled) openCategory(b.dataset.cat);

@@ -385,13 +385,18 @@ const pique = {
   ]
 };
 
+// Tortilla challenge : duels tirés au sort entre deux personnes sur place (même mécanique que Ça pique).
+// De l'eau plein la bouche, un chifoumi, une claque de tortilla : celui qui rit a perdu.
+// `interval` : délai (en minutes) entre un duel validé et le tirage suivant ; réglable depuis la télécommande.
+const tortilla = { name: 'Tortilla challenge', points: 7, interval: { min: 15, max: 30 } };
+
 module.exports = {
   year: 2027,                          // Titre décerné : Miss France 2027
   electionDate: '2026-12-12',          // Date de la soirée
   semiFinalists: 12,                   // Qualifiées au premier tour (12 en 2026, 15 certaines années) : à fixer AVANT l'ouverture des pronostics
   venue: 'Futuroscope Arena (Vienne)',
   // Lieu de la soirée : chaque joueur indique s'il regarde l'élection sur place (« home ») ou ailleurs (« away »).
-  // Les jeux en direct (blind test) sont réservés aux présents ; pronostics, quiz et tenues sont ouverts à tous.
+  // Les jeux en direct (blind test) sont réservés aux présents ; pronostics, Culture G et tenues sont ouverts à tous.
   // Pas d'équipes : chacun joue pour soi. (Ajouter `teams: [{ key, name, short, motto }, …]` ici les réactiverait.)
   party: { place: 'Jarrie' },
   // Thème de la soirée : affiché sur la page de couverture, la Une, le règlement et le concours de looks
@@ -417,5 +422,6 @@ module.exports = {
   quizQuestions,
   cultureGQuestions,
   blindTests: [blindTest, blindTest2],  // joués l'un après l'autre, chacun avec son podium
-  pique
+  pique,
+  tortilla
 };

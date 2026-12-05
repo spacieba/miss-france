@@ -42,10 +42,12 @@ async function api(url, options = {}) {
         location.href = '/';
         throw new Error('Session expirée');
     }
-    const data = await response.json().catch(() => null);
+    // `null` est une réponse valable (« pas encore de pronostics ») : on distingue donc la réponse illisible
+    let unreadable = false;
+    const data = await response.json().catch(() => { unreadable = true; return null; });
     if (!response.ok) throw new Error((data && data.error) || 'Le serveur ne répond pas. Réessaie dans un instant.');
     // Réponse « réussie » mais illisible (coupure réseau en cours de route) : une erreur claire plutôt qu'un plantage plus loin
-    if (data === null) throw new Error('Réponse illisible. Réessaie dans un instant.');
+    if (unreadable) throw new Error('Réponse illisible. Réessaie dans un instant.');
     return data;
 }
 
@@ -210,6 +212,7 @@ function go(section, { push = true } = {}) {
     if (typeof updateBlindBanner === 'function' && typeof Blind !== 'undefined') updateBlindBanner(Blind.data);
     if (typeof updateKaraokeBanner === 'function') updateKaraokeBanner();
     if (typeof updatePiqueBanner === 'function') updatePiqueBanner();
+    if (typeof updateTortillaBanner === 'function') updateTortillaBanner();
     const loader = App.loaders[section];
     if (!loader) return;
     // Un raté passager (serveur lent, réseau qui saute) : on retente une fois sans rien dire
@@ -275,9 +278,8 @@ async function loadUne() {
     const preview = isPreview();
     renderPreview();
     // Avant l'ouverture, les jeux ne répondent pas encore : rien à charger
-    const [pronos, quiz, cg, myPhoto] = preview ? [null, {}, {}, {}] : await Promise.all([
+    const [pronos, cg, myPhoto] = preview ? [null, {}, {}] : await Promise.all([
         api('/api/pronostics'),
-        api('/api/quiz/score'),
         api('/api/culture-g/progress'),
         api('/api/costume/my-photo')
     ]);
@@ -310,11 +312,11 @@ async function loadUne() {
     const items = [
         { go: 'candidates', title: 'Les candidates', sub: `${App.candidates.length} portraits : photos et biographies`, pts: null },
         { go: 'pronostics', title: 'Les pronostics', sub: step >= 1 ? 'Résultats en cours' : (top15Count ? `Top ${SEMI()} : ${top15Count}/${SEMI()}${pronos.prono_or ? ' · prono d\'or choisi' : ''}` : 'Pas encore commencé'), pts: s.pronostics_score },
-        { go: 'quiz', title: 'Le quiz Miss France', sub: quiz.totalAnswers ? `${quiz.totalAnswers}/${App.edition.quizCount} réponses · ${quiz.correctAnswers} justes` : `${App.edition.quizCount} questions`, pts: s.quiz_score },
         { go: 'culture-g', title: 'La Culture G', sub: cg.totalAnswers ? `${cg.totalAnswers}/${cg.totalQuestions} réponses` : 'Le vrai test des candidates', pts: s.culture_g_score },
         ...(isAway() ? [] : [{ go: 'blind', title: 'Le blind test', sub: `En direct, à ${placeName()}`, pts: s.blind_points }]),
         ...(isAway() ? [] : [{ go: 'karaoke', title: 'Miss Karaoké', sub: `On chante, le public note · à ${placeName()}`, pts: s.karaoke_points }]),
         ...(isAway() || !App.edition.pique ? [] : [{ go: 'pique', title: App.edition.pique.name, sub: `${App.edition.pique.count} piments de plus en plus forts · tirage au sort`, pts: s.pique_points }]),
+        ...(isAway() || !App.edition.tortilla ? [] : [{ go: 'tortilla', title: App.edition.tortilla.name, sub: `Duels tirés au sort · ${App.edition.tortilla.points} pts la victoire`, pts: s.tortilla_points }]),
         { go: 'costume', title: 'Le meilleur costume', sub: myPhoto.photo ? (myPhoto.isPublic ? 'Mon look est en ligne' : 'Mon look est privé') : 'Poster mon look', pts: s.defis_score },
         { go: 'leaderboard', title: 'Le palmarès', sub: 'Le classement du comité', pts: null }
     ];
@@ -369,7 +371,7 @@ function openInvite() {
         <button type="button" class="btn btn-blue btn-block btn-between" data-share><span>Envoyer le lien</span>${ARROW}</button>
     `);
     el.querySelector('[data-share]').addEventListener('click', async () => {
-        const text = `Rejoins le comité parallèle Miss France ${App.edition.year} : pronostics, quiz et costumes !${App.partyCode ? ` Mot de passe : ${App.partyCode}` : ''}`;
+        const text = `Rejoins le comité parallèle Miss France ${App.edition.year} : pronostics, jeux et costumes !${App.partyCode ? ` Mot de passe : ${App.partyCode}` : ''}`;
         if (navigator.share) {
             try { await navigator.share({ title: 'Miss France — Comité parallèle', text, url }); } catch { /* annulé */ }
         } else {
@@ -427,13 +429,17 @@ async function loadEdition() {
     document.querySelectorAll('.edition-year').forEach(el => { el.textContent = e.year; });
     const semi = Number(e.semiFinalists) || 15;
     document.querySelectorAll('.semi-n').forEach(el => { el.textContent = semi; });
-    document.querySelectorAll('.rules-max').forEach(el => { el.textContent = semi * 5 + 295 + (e.pique ? e.pique.maxPoints : 0); });
+    document.querySelectorAll('.rules-max').forEach(el => { el.textContent = semi * 5 + 280 + (e.pique ? e.pique.maxPoints : 0); });
     if (e.pique) {
         document.querySelectorAll('.pique-count').forEach(el => { el.textContent = e.pique.count; });
         $('rules-pique').hidden = false;
         $('rules-pique-pts').textContent = `jusqu'à ${e.pique.maxPoints}`;
     }
-    document.querySelectorAll('.quiz-count').forEach(el => { el.textContent = e.quizCount; });
+    if (e.tortilla) {
+        $('rules-tortilla').hidden = false;
+        $('rules-tortilla-pts').textContent = `${e.tortilla.points} pts`;
+        $('rules-max-label').textContent = 'Maximum possible, hors duels de tortilla';
+    }
     document.querySelectorAll('.culture-g-label').forEach(el => { el.textContent = e.cultureGLabel; });
     if (e.electionDate) {
         const d = new Date(`${e.electionDate}T12:00:00`);
@@ -490,7 +496,7 @@ function askWhere({ required = false } = {}) {
         const { el, close } = openModal(`
             ${required ? '<div class="modal-top"><p class="kicker">Avant de commencer</p></div>' : modalTop('Mon lieu')}
             <h2 class="headline">Où regardes-tu <em>l'élection</em> ?</h2>
-            <p class="hint">Les jeux en direct, comme le blind test, se jouent sur place. Les pronostics, les quiz et le concours de tenues sont ouverts à tout le monde.</p>
+            <p class="hint">Les jeux en direct, comme le blind test, se jouent sur place. Les pronostics, la Culture G et le concours de tenues sont ouverts à tout le monde.</p>
             <div class="where-options">
                 <button type="button" class="where-btn ${App.user.location === 'home' ? 'active' : ''}" data-pick="home"><span class="serif">À ${escapeHtml(placeName())}</span><span class="small">Sur place, avec le comité</span></button>
                 <button type="button" class="where-btn ${App.user.location === 'away' ? 'active' : ''}" data-pick="away"><span class="serif">Ailleurs</span><span class="small">À distance : pronostics et tenues</span></button>

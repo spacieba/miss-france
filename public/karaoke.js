@@ -49,7 +49,7 @@ function renderKaraoke() {
     if (d.away) {
         kEl('karaoke-kicker').textContent = 'Sur place uniquement';
         box.innerHTML = `<div class="blind-wait"><h2 class="subhead">Miss Karaoké se joue <em>à ${escapeHtml(placeName())}</em></h2>
-            <p class="hint">On chante et on vote dans le salon : impossible d'y participer à distance. Les pronostics, le quiz, la Culture G et le concours de costumes, eux, sont ouverts à tout le monde.</p></div>`;
+            <p class="hint">On chante et on vote dans le salon : impossible d'y participer à distance. Les pronostics, la Culture G et le concours de costumes, eux, sont ouverts à tout le monde.</p></div>`;
         return;
     }
     const r = d.round;

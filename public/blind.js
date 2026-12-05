@@ -36,7 +36,7 @@ function renderBlind() {
     if (d.away) {
         $('blind-kicker').textContent = 'Sur place uniquement';
         box.innerHTML = `<div class="blind-wait"><h2 class="subhead">Le blind test se joue <em>à ${escapeHtml(placeName())}</em></h2>
-            <p class="hint">Il est lancé en direct pendant la soirée, avec la musique dans le salon : impossible d'y jouer à distance. Les pronostics, les quiz et le concours de tenues, eux, comptent pour tout le monde.</p></div>`;
+            <p class="hint">Il est lancé en direct pendant la soirée, avec la musique dans le salon : impossible d'y jouer à distance. Les pronostics, la Culture G et le concours de tenues, eux, comptent pour tout le monde.</p></div>`;
         return;
     }
 

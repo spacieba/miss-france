@@ -34,7 +34,7 @@ function renderAdmin() {
             : "Les invités peuvent déjà s'inscrire et découvrir les candidates. Le reste est grisé, avec le compte à rebours. Ouvre quand tu veux lancer les jeux : leurs écrans se mettent à jour tout seuls en moins de 20 secondes."}</p>
         <button type="button" class="btn ${open ? 'btn-ghost' : 'btn-blue'} btn-block" id="admin-toggle-open">${open ? 'Refermer les jeux' : 'Lancer les jeux'}</button>`;
     $('admin-toggle-open').addEventListener('click', async () => {
-        if (!confirm(open ? "Refermer les jeux ?\n\nLes joueurs ne verront plus que les candidates tant que tu ne rouvres pas. Rien n'est effacé." : "Lancer les jeux ?\n\nPronostics, quiz et jeux deviennent accessibles à tous les inscrits.")) return;
+        if (!confirm(open ? "Refermer les jeux ?\n\nLes joueurs ne verront plus que les candidates tant que tu ne rouvres pas. Rien n'est effacé." : "Lancer les jeux ?\n\nPronostics et jeux deviennent accessibles à tous les inscrits.")) return;
         try {
             const data = await api('/api/admin/app-open', { method: 'POST', body: { open: !open } });
             toast(data.message, 'success');
@@ -111,7 +111,7 @@ async function renderAdminGames() {
         || '<li><span class="muted">Personne pour l\'instant</span></li>';
     $('admin-games').innerHTML = `
         <h3>Les <em>jeux</em></h3>
-        <p class="hint">Les points du quiz, de la Culture G et du costume sont recalculés automatiquement à chaque réponse ou vote.</p>
+        <p class="hint">Les points de la Culture G et du costume sont recalculés automatiquement à chaque réponse ou vote.</p>
         <p class="kicker">Culture G (bonnes réponses)</p>
         <ul class="rules">${top(cg.rankings, r => r.culture_g_correct || 0, '✓')}</ul>
         <p class="kicker" style="margin-top: 14px;">Costume (${costume.totalVotes} votes)</p>
@@ -179,6 +179,7 @@ async function loadAdminUsers() {
             ${u.costume_photo ? `<img src="${escapeHtml(u.costume_photo)}" alt="">` : ''}
             <span class="serif" data-name>${escapeHtml(u.pseudo)}${u.is_admin ? ' <span class="small muted">(admin)</span>' : ` <span class="small muted">· ${u.location === 'home' ? `sur place${teamInfo(u.team) ? ` · ${teamInfo(u.team).short}` : ''}` : u.location === 'away' ? 'à distance' : 'lieu non indiqué'}</span>`}</span>
             <span class="small">${u.total_score || 0} pts</span>
+            <button type="button" class="icon-btn" data-user-act="reset">Remettre à zéro</button>
             ${u.is_admin ? '' : `
                 <button type="button" class="icon-btn" data-user-act="rename">Renommer</button>
                 <button type="button" class="icon-btn" data-user-act="where">${u.location === 'home' ? '→ À distance' : '→ Sur place'}</button>
@@ -210,6 +211,10 @@ async function adminUserAct(id, act) {
             if (!confirm(`Supprimer la photo de costume de ${user.pseudo} ?`)) return;
             const data = await api(`/api/admin/users/${id}/photo`, { method: 'DELETE' });
             toast(data.message, 'success');
+        } else if (act === 'reset') {
+            if (!confirm(`Remettre ${user.pseudo} à zéro ?\n\nSes pronostics, ses réponses, ses votes, ses piments, ses duels et ses passages au karaoké sont effacés, ainsi que les votes reçus pour son costume. Son compte et sa photo restent. Impossible de revenir en arrière.`)) return;
+            const data = await api(`/api/admin/users/${id}/reset`, { method: 'POST' });
+            toast(data.message, 'success');
         } else if (act === 'delete') {
             if (!confirm(`Supprimer définitivement ${user.pseudo} et toutes ses données (scores, pronostics, votes, photo) ?`)) return;
             const data = await api(`/api/admin/users/${id}`, { method: 'DELETE' });
@@ -231,9 +236,36 @@ async function adminResetAll() {
     } catch (err) { toast(err.message, 'error'); }
 }
 
+// Remise à zéro d'une épreuve (ou de toutes), sans toucher aux comptes
+const RESET_GAMES = () => [
+    ['pronostics', 'Les pronostics'], ['culture', 'La Culture G'], ['blind', 'Le blind test'], ['karaoke', 'Miss Karaoké'],
+    ...(App.edition.pique ? [['pique', App.edition.pique.name]] : []),
+    ...(App.edition.tortilla ? [['tortilla', App.edition.tortilla.name]] : []),
+    ['costume', 'Les votes du costume (les photos restent)']
+];
+async function adminResetGame(game) {
+    const label = game === 'all' ? 'toutes les épreuves' : (RESET_GAMES().find(g => g[0] === game) || [])[1];
+    if (!label) return toast('Choisis une épreuve.', 'error');
+    const what = game === 'all'
+        ? 'Tous les pronostics, réponses, votes, piments, duels et passages au karaoké sont effacés, pour tout le monde. Les joueurs restent inscrits, avec leur photo.'
+        : game === 'pronostics' ? 'Les pronostics de tous les joueurs sont effacés : chacun devra les refaire.'
+            : 'Les réponses et les points de cette épreuve sont effacés pour tout le monde.';
+    if (!confirm(`Remettre à zéro : ${label} ?\n\n${what}\n\nImpossible de revenir en arrière.`)) return;
+    if (game === 'all' && !confirm('Dernière confirmation : remettre toutes les épreuves à zéro ?')) return;
+    try {
+        const data = await api('/api/admin/reset-game', { method: 'POST', body: { game } });
+        toast(data.message, 'success');
+        if ($('admin-users-list').innerHTML) loadAdminUsers().catch(() => {});
+        await afterAdminChange();
+    } catch (err) { toast(errorText(err), 'error'); }
+}
+
 document.addEventListener('app:ready', () => {
     if (!App.user?.isAdmin) return;
     const section = $('admin');
+    $('admin-reset-game').innerHTML = '<option value="">Choisir une épreuve…</option>' + RESET_GAMES().map(g => `<option value="${g[0]}">${escapeHtml(g[1])}</option>`).join('');
+    $('admin-reset-game-go').addEventListener('click', () => adminResetGame($('admin-reset-game').value));
+    $('admin-reset-scores').addEventListener('click', () => adminResetGame('all'));
     section.addEventListener('change', (e) => {
         const box = e.target.closest('input[data-admin]');
         if (!box) return;

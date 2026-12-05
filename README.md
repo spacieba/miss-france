@@ -13,11 +13,6 @@ Application interactive pour organiser une soirée Miss France entre amis avec s
 - Bonus Miss France top 5 (20 pts)
 - Classement final du top 5 (8 pts par bonne place)
 
-### 📚 Quiz Miss France
-- 30 questions sur l'histoire de Miss France
-- 3 niveaux de difficulté (facile, moyen, difficile)
-- Points variables selon la difficulté
-
 ### 🎭 Prédictions Live
 - Prédictions pendant l'émission
 - Questions amusantes avec points bonus
@@ -105,6 +100,17 @@ Chaque passage donne une note sur 10 à chaque chanteur (moyenne des votes en so
 Rubrique **Ça pique** (`public/pique.js`), réservée aux personnes sur place. Les piments, leur ordre et leurs points sont dans `pique` du fichier d'édition (8 en 2027, 2 à 12 points, 50 au total). L'admin **démarre la soirée** depuis la télécommande de la rubrique ; ensuite l'appli tire quelqu'un au sort toute seule, entre `min` et `max` minutes après chaque défi (rythme réglable depuis la télécommande, pause et « tirer maintenant » possibles). La personne tirée tente son piment suivant (chacun grimpe sa propre échelle), l'admin valide « réussi » ou « raté ou refusé » ; un raté ne coûte rien. Chacun peut se retirer du tirage.
 État dans `official_results.pique`, tirages dans `pique_draws` (un seul en attente à la fois), points dans `scores.pique_points`. Schéma : `db/2026-12-ca-pique.sql`.
 Il n'y a pas de minuteur sur Vercel : le tirage est fait par la première requête qui arrive après l'échéance. Les téléphones ouverts interrogent `/api/pique`, et un cron Supabase (`pg_cron` + `pg_net`) appelle `GET /api/pique/tick` chaque minute pour que cela marche aussi quand tous les téléphones sont verrouillés.
+
+#### Tortilla challenge (duels par tirage au sort)
+Rubrique **Tortilla challenge** (`public/tortilla.js`), même mécanique que Ça pique : l'admin démarre, l'appli tire deux personnes sur place au sort de temps en temps (réglages dans `tortilla` du fichier d'édition). De l'eau plein la bouche, un chifoumi, une claque de tortilla : celui qui rit a perdu. L'admin désigne le vainqueur (`points`, 7 en 2027) ou un match nul. Un duel n'est jamais tiré pendant qu'un piment est en cours, et inversement.
+État dans `official_results.tortilla`, duels dans `tortilla_duels`, points dans `scores.tortilla_points`. Schéma : `db/2026-12-tortilla.sql`. Les tirages passent par le même cron que Ça pique (`/api/pique/tick`).
+
+#### Remises à zéro (onglet Admin)
+- **Par épreuve** (`POST /api/admin/reset-game`) : pronostics, Culture G, blind test, karaoké, Ça pique, Tortilla ou votes du costume ; `game: "all"` remet toutes les épreuves à zéro en gardant les joueurs.
+- **Par joueur** (`POST /api/admin/users/:id/reset`) : le joueur repart de zéro, son compte et sa photo restent.
+- **Tout supprimer** (`POST /api/admin/reset-all-data`) : joueurs (sauf admins), photos et résultats officiels compris.
+
+Le quiz « Miss France » a été retiré (redondant avec la Culture G) : ses questions restent dans le fichier d'édition mais ne sont plus servies, et `scores.quiz_score` n'entre plus dans le total.
 
 #### Notifications push
 Le tirage est annoncé en plein écran dans l'appli ouverte, et par notification push (bibliothèque `web-push`, **v3** : la v4 est en ESM et plante sur Vercel) sur les téléphones qui les ont activées : la personne tirée, les autres présents et l'admin. Clés `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` dans Vercel ; abonnements dans `push_subs`. Sur iPhone, les notifications n'existent qu'une fois l'appli installée sur l'écran d'accueil (iOS 16.4 ou plus). La télécommande permet d'envoyer une notification de test.

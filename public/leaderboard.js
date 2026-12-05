@@ -90,7 +90,7 @@ async function renderTab() {
         box.innerHTML = renderBoard(rows, {
             value: r => r[key] || 0,
             isMe: r => me(r.user_id),
-            detail: pronos ? null : r => `Pronos ${r.pronostics_score} · Quiz ${r.quiz_score} · Culture G ${r.culture_g_score || 0} · Blind test ${r.blind_points || 0} · Karaoké ${r.karaoke_points || 0}${App.edition.pique ? ` · Piments ${r.pique_points || 0}` : ''} · Costume ${r.defis_score}`
+            detail: pronos ? null : r => `Pronos ${r.pronostics_score} · Culture G ${r.culture_g_score || 0} · Blind test ${r.blind_points || 0} · Karaoké ${r.karaoke_points || 0}${App.edition.pique ? ` · Piments ${r.pique_points || 0}` : ''}${App.edition.tortilla ? ` · Tortilla ${r.tortilla_points || 0}` : ''} · Costume ${r.defis_score}`
         }) + `<p class="hint" style="margin-top: 12px;">${t === 'home' ? `Uniquement les joueurs présents à ${escapeHtml(placeName())}.` : 'Tous les joueurs, sur place et à distance.'} ${pronos ? 'Points des pronostics uniquement.' : 'Toutes les épreuves comptent.'}</p>`;
     } else if (t === 'culture') {
         Board.culture = await api('/api/culture-g/leaderboard');
@@ -120,6 +120,15 @@ async function renderTab() {
             detail: r => (r.level ? `${r.level} piment${r.level > 1 ? 's' : ''} sur ${(data.peppers || []).length}` : 'Pas encore de piment réussi')
         }) : '<p class="empty">Le classement des piments s\'affiche après le premier tirage au sort.</p>')
             + '<p class="hint" style="margin-top: 12px;">Chaque piment réussi rapporte ses points, directement au classement général.</p>';
+    } else if (t === 'tortilla') {
+        const data = await api('/api/tortilla');
+        const rows = data.ranking || [];
+        box.innerHTML = (rows.length ? renderBoard(rows, {
+            value: r => r.points,
+            isMe: r => r.me,
+            detail: r => `${r.wins} duel${r.wins > 1 ? 's' : ''} gagné${r.wins > 1 ? 's' : ''} sur ${r.duels}`
+        }) : '<p class="empty">Le classement des duels s\'affiche après le premier tirage au sort.</p>')
+            + `<p class="hint" style="margin-top: 12px;">Chaque duel gagné rapporte ${data.points || 7} points, directement au classement général.</p>`;
     } else if (t === 'blind') {
         const data = await api('/api/blind');
         const rows = data.ranking || [];
@@ -145,7 +154,8 @@ async function loadLeaderboard() {
     const away = typeof isAway === 'function' && isAway();
     document.querySelectorAll('[data-lb="blind"], [data-lb="karaoke"]').forEach(b => { b.hidden = away; });
     document.querySelectorAll('[data-lb="pique"]').forEach(b => { b.hidden = away || !App.edition.pique; });
-    if (away && (Board.tab === 'blind' || Board.tab === 'karaoke' || Board.tab === 'pique')) {
+    document.querySelectorAll('[data-lb="tortilla"]').forEach(b => { b.hidden = away || !App.edition.tortilla; });
+    if (away && (Board.tab === 'blind' || Board.tab === 'karaoke' || Board.tab === 'pique' || Board.tab === 'tortilla')) {
         Board.tab = 'total';
         document.querySelectorAll('.lb-tab').forEach(x => x.classList.toggle('active', x.dataset.lb === 'total'));
     }
