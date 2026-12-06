@@ -126,6 +126,8 @@ async function loadAdmin() {
     const [stats] = await Promise.all([api('/api/admin/stats'), renderAdminGames()]);
     $('admin-users').textContent = stats.totalUsers;
     $('admin-pronos').textContent = stats.totalPronostics;
+    // La liste des joueurs (renommer, supprimer…) s'affiche d'elle-même, sans bouton à trouver
+    loadAdminUsers().catch(() => {});
 }
 App.loaders.admin = loadAdmin;
 
@@ -220,8 +222,7 @@ async function adminUserAct(id, act) {
             const data = await api(`/api/admin/users/${id}`, { method: 'DELETE' });
             toast(data.message, 'success');
         }
-        await loadAdminUsers();
-        loadAdmin().catch(() => {});
+        await loadAdmin();
     } catch (err) { toast(err.message, 'error'); }
 }
 
@@ -289,7 +290,6 @@ document.addEventListener('app:ready', () => {
             ]).then(() => { toast('Points des jeux recalculés.', 'success'); afterAdminChange(); });
         }
     });
-    $('admin-load-users').addEventListener('click', () => loadAdminUsers().catch(err => toast(err.message, 'error')));
     $('admin-reset-all').addEventListener('click', adminResetAll);
 });
 
