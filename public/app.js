@@ -193,6 +193,7 @@ function markLocked() {
 function go(section, { push = true } = {}) {
     if (!$(section)) section = 'une';
     if (section === 'admin' && !App.user?.isAdmin) section = 'une';
+    if (isAway() && ONSITE_SECTIONS.includes(section)) section = 'une';
     if (isLocked(section)) {
         toast('Ça ouvre à la fin du compte à rebours. En attendant, découvre les candidates !');
         if (App.started) return;
@@ -490,7 +491,22 @@ function renderTeamCard() {
         <button type="button" class="btn btn-block" data-close>C'est parti</button>`);
     if (window.MFX) window.MFX.fanfare();
 }
-const isAway = () => !App.user.isAdmin && App.user.location === 'away';
+const isAway = () => Boolean(App.user) && !App.user.isAdmin && App.user.location === 'away';
+
+// Les jeux qui se jouent sur place n'existent pas pour un joueur à distance : ni rubrique, ni bandeau,
+// ni onglet du palmarès, ni ligne du règlement (tout ce qui porte `data-onsite` est masqué par la feuille de style).
+const ONSITE_SECTIONS = ['blind', 'karaoke', 'pique', 'tortilla'];
+function syncAway() {
+    const away = isAway();
+    document.body.classList.toggle('is-away', away);
+    const e = App.edition || {};
+    const semi = Number(e.semiFinalists) || 15;
+    // À distance : sans les deux blind tests (30), le karaoké (15) ni les sauces
+    const max = semi * 5 + 280 + (e.pique ? e.pique.maxPoints : 0) + (e.mini ? e.mini.cap * 2 : 0) - (away ? 45 + (e.pique ? e.pique.maxPoints : 0) : 0);
+    document.querySelectorAll('.rules-max').forEach(el => { el.textContent = max; });
+    $('rules-max-label').textContent = e.tortilla && !away ? 'Maximum possible, hors duels de tortilla' : 'Maximum possible';
+    if (away && ONSITE_SECTIONS.includes(App.current)) go('une');
+}
 
 function renderWhereLine() {
     const line = $('une-where');
@@ -521,6 +537,7 @@ function askWhere({ required = false } = {}) {
                 close();
                 renderWhereLine();
                 renderTeamCard();
+                syncAway();
                 const loader = App.loaders[App.current];
                 if (loader) Promise.resolve(loader()).catch(() => {});
             } catch (err) { toast(err.message, 'error'); }
@@ -551,6 +568,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         App.score = me.score;
         App.partyCode = me.partyCode;
         $('admin-btn').hidden = !App.user.isAdmin;
+        syncAway();
         [App.candidates] = await Promise.all([api('/api/candidates'), refreshOfficial()]);
     } catch (err) {
         if (err.message !== 'Session expirée') toast(err.message, 'error');

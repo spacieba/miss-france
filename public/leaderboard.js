@@ -80,6 +80,7 @@ async function renderTab() {
     const box = $('lb-content');
     const t = Board.tab;
     const pronos = Board.mode === 'pronos';
+    const away = typeof isAway === 'function' && isAway();
     // Le choix « toutes les épreuves / pronostics seuls » ne concerne que les trois grands classements
     $('lb-mode').hidden = !(t === 'total' || t === 'home' || t === 'teams');
     if (t === 'teams') { box.innerHTML = renderTeams(await api('/api/teams'), Board.mode); return; }
@@ -90,7 +91,7 @@ async function renderTab() {
         box.innerHTML = renderBoard(rows, {
             value: r => r[key] || 0,
             isMe: r => me(r.user_id),
-            detail: pronos ? null : r => `Pronos ${r.pronostics_score} · Culture G ${r.culture_g_score || 0} · Blind test ${r.blind_points || 0} · Karaoké ${r.karaoke_points || 0}${App.edition.pique ? ` · Sauces ${r.pique_points || 0}` : ''}${App.edition.tortilla ? ` · Tortilla ${r.tortilla_points || 0}` : ''}${App.edition.mini ? ` · Mini-jeux ${r.mini_points || 0}` : ''} · Costume ${r.defis_score}`
+            detail: pronos ? null : r => `Pronos ${r.pronostics_score} · Culture G ${r.culture_g_score || 0}${away ? ` · Sur place ${(r.blind_points || 0) + (r.karaoke_points || 0) + (r.pique_points || 0) + (r.tortilla_points || 0)}` : ` · Blind test ${r.blind_points || 0} · Karaoké ${r.karaoke_points || 0}${App.edition.pique ? ` · Sauces ${r.pique_points || 0}` : ''}${App.edition.tortilla ? ` · Tortilla ${r.tortilla_points || 0}` : ''}`}${App.edition.mini ? ` · Mini-jeux ${r.mini_points || 0}` : ''} · Costume ${r.defis_score}`
         }) + `<p class="hint" style="margin-top: 12px;">${t === 'home' ? `Uniquement les joueurs présents à ${escapeHtml(placeName())}.` : 'Tous les joueurs, sur place et à distance.'} ${pronos ? 'Points des pronostics uniquement.' : 'Toutes les épreuves comptent.'}</p>`;
     } else if (t === 'culture') {
         Board.culture = await api('/api/culture-g/leaderboard');

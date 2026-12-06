@@ -1129,3 +1129,6 @@ a:hover { color: var(--ink); }
 .geo-pin.truth .halo { fill: rgba(30, 122, 76, 0.25); }
 .geo-line { stroke: var(--ink); stroke-width: 4; stroke-dasharray: 12 10; }
 @media (prefers-reduced-motion: reduce) { .p4-cell.drop::after, .p4-cell.win::after { animation: none; } }
+
+/* Joueur à distance : les jeux sur place (blind test, karaoké, Ça pique, tortilla) n'apparaissent nulle part */
+body.is-away [data-onsite], body.is-away [data-lb="blind"], body.is-away [data-lb="karaoke"], body.is-away [data-lb="pique"], body.is-away [data-lb="tortilla"] { display: none !important; }

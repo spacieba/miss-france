@@ -38,19 +38,19 @@
     <button type="button" class="blind-banner update-banner" id="update-banner" hidden>
         <span>Une nouvelle version de l'appli est disponible</span><span class="blind-banner-go">Recharger</span>
     </button>
-    <button type="button" class="blind-banner pq-banner" id="pique-banner" data-go="pique" hidden>
+    <button type="button" class="blind-banner pq-banner" id="pique-banner" data-go="pique" data-onsite hidden>
         <span class="blind-dot" aria-hidden="true"></span><span id="pique-banner-text">Ça pique : manche en cours</span><span class="blind-banner-go">Voir</span>
     </button>
-    <button type="button" class="blind-banner tt-banner" id="tortilla-banner" data-go="tortilla" hidden>
+    <button type="button" class="blind-banner tt-banner" id="tortilla-banner" data-go="tortilla" data-onsite hidden>
         <span class="blind-dot" aria-hidden="true"></span><span id="tortilla-banner-text">Tortilla challenge : duel</span><span class="blind-banner-go">Voir</span>
     </button>
     <button type="button" class="blind-banner tt-banner" id="mini-banner" data-go="p4" hidden>
         <span class="blind-dot" aria-hidden="true"></span><span id="mini-banner-text">Un défi t'attend</span><span class="blind-banner-go" id="mini-banner-go">Voir</span>
     </button>
-    <button type="button" class="blind-banner" id="karaoke-banner" data-go="karaoke" hidden>
+    <button type="button" class="blind-banner" id="karaoke-banner" data-go="karaoke" data-onsite hidden>
         <span class="blind-dot" aria-hidden="true"></span><span id="karaoke-banner-text">Miss Karaoké : vote en cours</span><span class="blind-banner-go">Voter</span>
     </button>
-    <button type="button" class="blind-banner" id="blind-banner" data-go="blind" hidden>
+    <button type="button" class="blind-banner" id="blind-banner" data-go="blind" data-onsite hidden>
         <span class="blind-dot" aria-hidden="true"></span><span id="blind-banner-text">Blind test en cours</span><span class="blind-banner-go">Jouer</span>
     </button>
 
@@ -366,10 +366,10 @@
             <h2 class="subhead">Jeux</h2>
             <ul class="rules">
                 <li><span>Culture G (3 meilleurs scores)</span><strong>15 · 10 · 5</strong></li>
-                <li><span>Chaque blind test, il y en a deux (3 meilleurs scores) · sur place</span><strong>15 · 10 · 5</strong></li>
-                <li><span>Miss Karaoké (3 meilleures notes du public) · sur place</span><strong>15 · 10 · 5</strong></li>
-                <li id="rules-pique" hidden><span>Ça pique : chaque sauce réussie, de la n° 1 à la n° <span class="pique-count">8</span> · sur place, tout le monde joue à chaque alerte</span><strong id="rules-pique-pts">2 à 12</strong></li>
-                <li id="rules-tortilla" hidden><span>Tortilla challenge : chaque duel gagné · sur place, par tirage au sort</span><strong id="rules-tortilla-pts">7 pts</strong></li>
+                <li data-onsite><span>Chaque blind test, il y en a deux (3 meilleurs scores) · sur place</span><strong>15 · 10 · 5</strong></li>
+                <li data-onsite><span>Miss Karaoké (3 meilleures notes du public) · sur place</span><strong>15 · 10 · 5</strong></li>
+                <li id="rules-pique" data-onsite hidden><span>Ça pique : chaque sauce réussie, de la n° 1 à la n° <span class="pique-count">8</span> · sur place, tout le monde joue à chaque alerte</span><strong id="rules-pique-pts">2 à 12</strong></li>
+                <li id="rules-tortilla" data-onsite hidden><span>Tortilla challenge : chaque duel gagné · sur place, par tirage au sort</span><strong id="rules-tortilla-pts">7 pts</strong></li>
                 <li id="rules-mini" hidden><span>Puissance 4 et Géo express : chaque duel gagné · ouvert à tous, même à distance</span><strong id="rules-mini-pts">2 pts</strong></li>
                 <li><span>Meilleur costume (3 plus votés)</span><strong>30 · 20 · 10</strong></li>
             </ul>
