@@ -12,7 +12,7 @@ self.addEventListener('activate', (event) => {
     );
 });
 
-// Notifications push (tirage au sort de « Ça pique ») : affichées même si l'appli est fermée
+// Notifications push (alertes de « Ça pique », duels de tortilla, annonces) : affichées même si l'appli est fermée
 self.addEventListener('push', (event) => {
     let data = {};
     try { data = event.data ? event.data.json() : {}; } catch { data = {}; }

@@ -1013,7 +1013,7 @@ a:hover { color: var(--ink); }
 .k-pick .input { width: 100%; }
 #karaoke-remote .duel-modes { margin: 4px 0 12px; }
 
-/* ---------- Ça pique (piments par tirage au sort) ---------- */
+/* ---------- Ça pique (piments, tout le monde joue à chaque alerte) ---------- */
 
 .blind-banner.pq-banner { background: var(--error); }
 .k-result.big.pq-current { background: var(--error); color: #fff; }
@@ -1042,6 +1042,10 @@ a:hover { color: var(--ink); }
 .pq-details[open] summary { margin-bottom: 10px; }
 .pq-rhythm { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; }
 .pq-rhythm .input { width: 76px; margin: 0 4px; }
+.pq-results li { align-items: center; }
+.pq-set { display: flex; flex: 0 0 auto; gap: 6px; }
+.pq-set .chip.active { background: var(--error); border-color: var(--error); color: #fff; }
+.pq-set .chip.ok.active { background: var(--success); border-color: var(--success); }
 
 /* ---------- Tortilla challenge (duels par tirage au sort) : mêmes blocs que Ça pique, en bleu ---------- */
 .blind-banner.tt-banner { background: var(--blue); }

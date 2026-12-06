@@ -39,7 +39,7 @@
         <span>Une nouvelle version de l'appli est disponible</span><span class="blind-banner-go">Recharger</span>
     </button>
     <button type="button" class="blind-banner pq-banner" id="pique-banner" data-go="pique" hidden>
-        <span class="blind-dot" aria-hidden="true"></span><span id="pique-banner-text">Ça pique : tirage au sort</span><span class="blind-banner-go">Voir</span>
+        <span class="blind-dot" aria-hidden="true"></span><span id="pique-banner-text">Ça pique : manche en cours</span><span class="blind-banner-go">Voir</span>
     </button>
     <button type="button" class="blind-banner tt-banner" id="tortilla-banner" data-go="tortilla" hidden>
         <span class="blind-dot" aria-hidden="true"></span><span id="tortilla-banner-text">Tortilla challenge : duel</span><span class="blind-banner-go">Voir</span>
@@ -255,7 +255,7 @@
             <div id="karaoke-body"></div>
         </section>
 
-        <!-- ÇA PIQUE : les piments, par tirage au sort -->
+        <!-- ÇA PIQUE : les piments, tout le monde joue à chaque alerte -->
         <section id="pique" class="section" aria-labelledby="pique-title">
             <div class="page-head">
                 <div class="page-head-row"><p class="kicker blue" id="pique-kicker">En attente</p><p class="kicker">Mes piments · <span id="pique-score">0 pt</span></p></div>
@@ -368,7 +368,7 @@
                 <li><span>Culture G (3 meilleurs scores)</span><strong>15 · 10 · 5</strong></li>
                 <li><span>Chaque blind test, il y en a deux (3 meilleurs scores) · sur place</span><strong>15 · 10 · 5</strong></li>
                 <li><span>Miss Karaoké (3 meilleures notes du public) · sur place</span><strong>15 · 10 · 5</strong></li>
-                <li id="rules-pique" hidden><span>Ça pique : chaque piment réussi, du n° 1 au n° <span class="pique-count">8</span> · sur place, par tirage au sort</span><strong id="rules-pique-pts">2 à 12</strong></li>
+                <li id="rules-pique" hidden><span>Ça pique : chaque piment réussi, du n° 1 au n° <span class="pique-count">8</span> · sur place, tout le monde joue à chaque alerte</span><strong id="rules-pique-pts">2 à 12</strong></li>
                 <li id="rules-tortilla" hidden><span>Tortilla challenge : chaque duel gagné · sur place, par tirage au sort</span><strong id="rules-tortilla-pts">7 pts</strong></li>
                 <li id="rules-mini" hidden><span>Puissance 4 et Géo express : chaque duel gagné · ouvert à tous, même à distance</span><strong id="rules-mini-pts">2 pts</strong></li>
                 <li><span>Meilleur costume (3 plus votés)</span><strong>30 · 20 · 10</strong></li>
@@ -401,7 +401,7 @@
             <div class="admin-block" id="admin-push"></div>
             <div class="admin-block" id="admin-pique" hidden>
                 <h3>Ça <em>pique</em></h3>
-                <p class="hint">Démarrer la soirée, valider les piments, régler le rythme des tirages au sort : tout se pilote depuis la rubrique.</p>
+                <p class="hint">Démarrer la soirée, lancer une alerte, corriger les résultats, régler le rythme : tout se pilote depuis la rubrique.</p>
                 <button type="button" class="btn btn-ghost btn-block" data-go="pique">Ouvrir la télécommande</button>
             </div>
             <div class="admin-block" id="admin-tortilla" hidden>

@@ -118,7 +118,7 @@ async function renderTab() {
             value: r => r.points,
             isMe: r => r.me,
             detail: r => (r.level ? `${r.level} piment${r.level > 1 ? 's' : ''} sur ${(data.peppers || []).length}` : 'Pas encore de piment réussi')
-        }) : '<p class="empty">Le classement des piments s\'affiche après le premier tirage au sort.</p>')
+        }) : '<p class="empty">Le classement des piments s\'affiche après la première alerte.</p>')
             + '<p class="hint" style="margin-top: 12px;">Chaque piment réussi rapporte ses points, directement au classement général.</p>';
     } else if (t === 'mini') {
         const data = await api('/api/mini');

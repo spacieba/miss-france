@@ -364,15 +364,17 @@ const blindTest2 = {
 
 // ============================================
 // ÇA PIQUE : 8 piments, du plus doux au plus fort (réservé aux personnes sur place).
-// Une fois la soirée démarrée par l'admin, l'appli tire quelqu'un au sort toute seule, à intervalles
-// irréguliers (`interval`, en minutes, réglable ensuite depuis la télécommande). La personne tirée tente
-// son piment suivant ; chaque piment réussi rapporte ses `points` au classement général.
+// Une fois la soirée démarrée par l'admin, l'appli lance une alerte toute seule, à intervalles irréguliers
+// (`interval`, en minutes après la manche précédente). Pas de tirage au sort : chaque alerte ouvre une manche
+// de `window` minutes où tout le monde peut jouer. Chacun tente son piment suivant et déclare son résultat ;
+// chaque piment réussi rapporte ses `points` au classement général. Rythme réglable depuis la télécommande.
 // L'ordre de la liste est l'ordre de dégustation : adapter les noms aux piments réellement achetés.
 // ============================================
 
 const pique = {
   name: 'Ça pique',
   interval: { min: 10, max: 20 },
+  window: 10,
   peppers: [
     { name: "Piment d'Espelette", heat: '≈ 2 000 Scoville', points: 2 },
     { name: 'Jalapeño', heat: '≈ 5 000 Scoville', points: 3 },

@@ -1247,13 +1247,15 @@ app.get('/api/push/daily', wrap(async (req, res) => {
 
 // ============================================
 // ÇA PIQUE : des piments de plus en plus forts (edition.pique.peppers), réservé aux personnes sur place.
-// L'admin « démarre la soirée » ; à partir de là l'appli tire quelqu'un au sort toute seule, à intervalles
-// irréguliers (entre `min` et `max` minutes après le défi précédent). La personne tirée tente SON piment
-// suivant (chacun grimpe sa propre échelle), l'admin valide « réussi » ou « raté », et le compte à rebours
-// du tirage suivant repart. Chaque piment réussi rapporte ses points au classement général.
-// État : official_results.pique = { status: idle|running|paused, startedAt, nextAt, min, max } ;
-// tirages : table pique_draws (un seul « pending » à la fois, garanti par un index unique).
-// Il n'y a pas de minuteur sur Vercel : le tirage est déclenché par la première requête qui arrive après
+// L'admin « démarre la soirée » ; à partir de là l'appli lance une alerte toute seule, à intervalles
+// irréguliers (entre `min` et `max` minutes après la manche précédente). Pas de tirage au sort : chaque
+// alerte ouvre une MANCHE de `window` minutes pendant laquelle tout le monde peut jouer. Chacun tente SON
+// piment suivant (chacun grimpe sa propre échelle) et déclare lui-même « tenu » ou « calé » ; l'admin peut
+// corriger depuis la télécommande. Chaque piment réussi rapporte ses points au classement général.
+// État : official_results.pique = { status: idle|running|paused, startedAt, nextAt, min, max, window,
+// round: { n, openedAt, closesAt } | null, rounds } ; résultats : table pique_draws, une ligne par joueur
+// et par manche (index unique sur round_id + user_id).
+// Il n'y a pas de minuteur sur Vercel : l'alerte est déclenchée par la première requête qui arrive après
 // l'échéance (les téléphones ouverts interrogent /api/pique, et un cron Supabase appelle /api/pique/tick
 // chaque minute pour que ça marche aussi quand tous les téléphones sont verrouillés).
 // ============================================
@@ -1270,16 +1272,24 @@ function piqueState(official) {
   const raw = official?.pique || {};
   const min = piqueMinutes(raw.min, PIQUE?.interval?.min || 10);
   const max = Math.max(min, piqueMinutes(raw.max, PIQUE?.interval?.max || 20));
-  return { status: raw.status === 'running' || raw.status === 'paused' ? raw.status : 'idle', startedAt: raw.startedAt || null, nextAt: Number(raw.nextAt) || null, min, max };
+  const r = raw.round;
+  const round = r && Number(r.n) > 0 && Number(r.closesAt) > 0 ? { n: Number(r.n), openedAt: Number(r.openedAt) || 0, closesAt: Number(r.closesAt) } : null;
+  return {
+    status: raw.status === 'running' || raw.status === 'paused' ? raw.status : 'idle', startedAt: raw.startedAt || null, nextAt: Number(raw.nextAt) || null,
+    min, max, window: piqueMinutes(raw.window, PIQUE?.window || 10), round, rounds: Math.max(Number(raw.rounds) || 0, round ? round.n : 0)
+  };
 }
 const piqueDelay = (st) => Date.now() + crypto.randomInt(st.min * 60, st.max * 60 + 1) * 1000;
 const savePique = (st) => sql`update official_results set pique = ${sql.json(st)} where id = 1`;
+const piqueIdle = (st) => ({ status: 'idle', startedAt: null, nextAt: null, min: st.min, max: st.max, window: st.window, round: null, rounds: 0 });
 
-const piquePending = async () => (await sql`
-  select d.id, d.user_id, d.level, d.drawn_at, u.pseudo::text as pseudo
-  from pique_draws d join users u on u.id = d.user_id where d.status = 'pending' order by d.id desc limit 1`)[0] || null;
+// Les résultats d'une manche, dans l'ordre où ils ont été déclarés
+const piqueRoundRows = (n) => sql`
+  select d.id, d.user_id, d.level, d.status, d.points, u.pseudo::text as pseudo
+  from pique_draws d join users u on u.id = d.user_id
+  where d.round_id = ${n} and d.status <> 'pending' order by d.resolved_at asc, d.id asc`;
 
-// Les joueurs sur place, avec leur niveau (nombre de piments réussis), leurs points et leur nombre de tirages
+// Les joueurs sur place, avec leur niveau (nombre de piments réussis), leurs points et leur nombre de tentatives
 const piquePlayers = async () => (await sql`
   select u.id, u.pseudo::text as pseudo, u.pique_out as out,
          count(d.id) filter (where d.status = 'success') as level,
@@ -1298,94 +1308,138 @@ async function recalculatePiquePoints() {
 }
 const piqueAfterChange = recalculatePiquePoints;
 
-// Qui prévenir : la personne tirée (« c'est ton tour »), et tous les autres présents + l'organisateur
-async function piqueNotify(pick, level) {
-  const p = pepperOf(level);
+// Qui prévenir : tous les présents (chacun avec son piment du moment) et l'organisateur
+async function piqueNotify(round, players, st) {
   const subs = await sql`
     select s.endpoint, s.p256dh, s.auth, s.user_id from push_subs s join users u on u.id = s.user_id
     where u.is_admin or u.location is distinct from 'away'`;
-  const common = { tag: 'pique', url: '/app.html#pique' };
-  await Promise.all([
-    pushSend(subs.filter(s => s.user_id === pick.id), { ...common, title: '🌶️ Ça pique : c\'est ton tour !', body: `Tu es tiré(e) au sort pour le piment n° ${level} (${p.name}). +${p.points} pts si tu tiens !` }),
-    pushSend(subs.filter(s => s.user_id !== pick.id), { ...common, title: '🌶️ Ça pique : tirage au sort', body: `${pick.pseudo} doit goûter le piment n° ${level} (${p.name}).` })
-  ]);
-}
-
-// Tire quelqu'un au sort parmi ceux qui jouent encore. Jamais deux fois de suite la même personne
-// (si possible), et ceux qui ont été moins souvent tirés ont plus de chances.
-async function piqueDraw(st, { exclude = null } = {}) {
-  const players = (await piquePlayers()).filter(p => !p.out && p.level < PEPPERS.length && p.id !== exclude);
-  if (!players.length) return null;
-  const [last] = await sql`select user_id from pique_draws order by id desc limit 1`;
-  const pool = players.length > 1 && last ? players.filter(p => p.id !== last.user_id) : players;
-  const most = Math.max(...pool.map(p => p.draws));
-  const weights = pool.map(p => most - p.draws + 1);
-  let roll = crypto.randomInt(weights.reduce((a, b) => a + b, 0));
-  let pick = pool[0];
-  for (let i = 0; i < pool.length; i++) { if (roll < weights[i]) { pick = pool[i]; break; } roll -= weights[i]; }
-  const level = pick.level + 1;
-  let draw;
-  try {
-    [draw] = await sql`insert into pique_draws (user_id, level) values (${pick.id}, ${level}) returning id`;
-  } catch (e) {
-    if (e.code === '23505') return null; // un tirage est déjà en attente
-    throw e;
+  const levels = new Map(players.map(p => [p.id, p.level + 1]));
+  const groups = new Map();
+  for (const s of subs) {
+    const level = levels.get(s.user_id) || 0;
+    if (!groups.has(level)) groups.set(level, []);
+    groups.get(level).push(s);
   }
-  await savePique({ ...st, nextAt: null });
-  await piqueNotify(pick, level);
-  return { id: draw.id, pseudo: pick.pseudo, level };
+  const minutes = `${st.window} minute${st.window > 1 ? 's' : ''}`;
+  await Promise.all([...groups].map(([level, list]) => {
+    const p = pepperOf(level);
+    return pushSend(list, {
+      tag: 'pique', url: '/app.html#pique', title: `🌶️ Ça pique ! Manche n° ${round.n}`,
+      body: p ? `Tout le monde peut jouer pendant ${minutes}. Ton piment : le n° ${level} (${p.name}), +${p.points} pts si tu tiens !`
+        : `Tout le monde peut jouer pendant ${minutes} : chacun goûte son piment suivant.`
+    });
+  }));
 }
 
-// Tirage automatique, si l'échéance est passée. Plusieurs requêtes peuvent arriver en même temps :
-// seule celle qui réussit à repousser l'échéance fait le tirage.
+// Ouvre une manche : tout le monde peut jouer jusqu'à `closesAt`. Rien ne s'ouvre si plus personne n'a de piment à goûter.
+async function piqueOpen(st) {
+  const players = (await piquePlayers()).filter(p => !p.out && p.level < PEPPERS.length);
+  if (!players.length) return null;
+  const [{ last }] = await sql`select coalesce(max(round_id), 0) as last from pique_draws`;
+  const n = Math.max(st.rounds, Number(last)) + 1;
+  const now = Date.now();
+  const round = { n, openedAt: now, closesAt: now + st.window * 60000 };
+  await savePique({ ...st, nextAt: null, round, rounds: n });
+  await piqueNotify(round, players, st);
+  return round;
+}
+
+// La manche se termine : le compte à rebours de l'alerte suivante repart (si la soirée n'est pas en pause)
+const piqueClosed = (st) => ({ ...st, round: null, nextAt: st.status === 'running' ? piqueDelay(st) : null });
+
+// Fin de manche et alerte automatique, quand leur échéance est passée. Plusieurs requêtes peuvent arriver
+// en même temps : seule celle qui réussit à modifier l'état fait l'action.
 async function piqueTick() {
   if (!PIQUE) return;
   const st = piqueState(await getOfficial());
+  if (st.round) {
+    if (Date.now() < st.round.closesAt) return;
+    await sql`update official_results set pique = ${sql.json(piqueClosed(st))}
+      where id = 1 and pique->'round'->>'closesAt' = ${String(st.round.closesAt)}`;
+    return;
+  }
   if (st.status !== 'running' || !st.nextAt || Date.now() < st.nextAt) return;
-  // Échéance repoussée de 2 minutes : si personne ne peut être tiré pour l'instant, on réessaiera alors
+  // Échéance repoussée de 2 minutes : si personne ne peut jouer pour l'instant, on réessaiera alors
   const claimed = await sql`update official_results set pique = ${sql.json({ ...st, nextAt: Date.now() + 120000 })}
     where id = 1 and pique->>'nextAt' = ${String(st.nextAt)} returning id`;
   if (!claimed.length) return;
-  if (await piquePending()) { await savePique({ ...st, nextAt: null }); return; }
   if (TORTILLA && await tortillaPending()) return; // un duel de tortilla est en cours : on réessaie dans 2 minutes
-  await piqueDraw(st);
+  await piqueOpen(st);
 }
 
-// Appelé chaque minute par un cron (Supabase pg_cron) : sans effet tant qu'aucun tirage n'est dû
+// Appelé chaque minute par un cron (Supabase pg_cron) : sans effet tant que rien n'est dû
 app.get('/api/pique/tick', wrap(async (req, res) => {
   await piqueTick();
   await tortillaTick();
   res.json({ ok: true });
 }));
 
-const piqueDrawView = (d, meId) => ({ id: d.id, pseudo: d.pseudo, me: d.user_id === meId, pepper: pepperOf(d.level), status: d.status || 'pending', points: d.points || 0 });
+const piqueDrawView = (d, meId) => ({ id: d.id, pseudo: d.pseudo, me: d.user_id === meId, pepper: pepperOf(d.level), status: d.status, points: d.points || 0 });
+
+// Enregistre, corrige ou efface (`none`) le résultat d'un joueur pour une manche. Renvoie un message d'erreur, ou null.
+async function piqueSetResult(n, userId, result) {
+  const [row] = await sql`select id, level from pique_draws where round_id = ${n} and user_id = ${userId}`;
+  if (result === 'none') {
+    if (row) await sql`delete from pique_draws where id = ${row.id}`;
+  } else if (row) {
+    await sql`update pique_draws set status = ${result}, points = ${result === 'success' ? pepperOf(row.level).points : 0}, resolved_at = now() where id = ${row.id}`;
+  } else {
+    const player = (await piquePlayers()).find(p => p.id === userId);
+    if (!player) return 'Ça pique se joue sur place.';
+    const pepper = pepperOf(player.level + 1);
+    if (!pepper) return 'Tous les piments sont déjà réussis.';
+    await sql`insert into pique_draws (user_id, level, status, points, round_id, resolved_at)
+      values (${userId}, ${pepper.level}, ${result}, ${result === 'success' ? pepper.points : 0}, ${n}, now())
+      on conflict (round_id, user_id) do nothing`;
+  }
+  await recalculatePiquePoints();
+  return null;
+}
 
 app.get('/api/pique', requireAuth, wrap(async (req, res) => {
   if (!PIQUE) return res.json({ enabled: false });
   const base = { enabled: true, peppers: PEPPERS.map((p, i) => pepperOf(i + 1)), maxPoints: PIQUE_MAX, push: Boolean(VAPID) };
-  if (!req.user.is_admin && req.user.location === 'away') return res.json({ ...base, away: true, status: 'idle', current: null, last: null, ranking: [], history: [], me: null });
-  await piqueTick().catch(e => console.error('Ça pique, tirage automatique :', e));
+  if (!req.user.is_admin && req.user.location === 'away') return res.json({ ...base, away: true, status: 'idle', round: null, previous: null, ranking: [], history: [], me: null });
+  await piqueTick().catch(e => console.error('Ça pique, alerte automatique :', e));
   const st = piqueState(await getOfficial());
   const players = await piquePlayers();
-  const pending = await piquePending();
+  const shown = st.round ? st.round.n : st.rounds;
+  const results = shown ? (await piqueRoundRows(shown)).map(d => piqueDrawView(d, req.user.id)) : [];
   const recent = await sql`
     select d.id, d.user_id, d.level, d.status, d.points, u.pseudo::text as pseudo
     from pique_draws d join users u on u.id = d.user_id where d.status <> 'pending'
     order by d.resolved_at desc, d.id desc limit 40`;
   const mine = players.find(p => p.id === req.user.id);
+  const played = results.find(r => r.me) || null;
   res.json({
     ...base,
-    status: st.status,
+    status: st.status, window: st.window,
     me: mine ? { level: mine.level, points: mine.points, out: mine.out, next: mine.out ? null : pepperOf(mine.level + 1) } : null,
-    current: pending ? piqueDrawView(pending, req.user.id) : null,
-    last: recent[0] ? piqueDrawView(recent[0], req.user.id) : null,
+    // Manche ouverte : `mine` est ma réponse (success, fail) ou null tant que je n'ai rien déclaré
+    round: st.round ? { n: st.round.n, openedAt: st.round.openedAt, closesAt: st.round.closesAt, now: Date.now(), results, mine: played ? played.status : null, pepper: played ? played.pepper : null } : null,
+    previous: !st.round && shown ? { n: shown, results } : null,
     ranking: players.filter(p => p.draws > 0 || p.points > 0).map(p => ({ pseudo: p.pseudo, level: p.level, points: p.points, out: p.out, me: p.id === req.user.id })),
     players: players.filter(p => !p.out).length,
     history: recent.map(d => piqueDrawView(d, req.user.id))
   });
 }));
 
-// « Je ne mange pas de piment » : le joueur se retire du tirage (ou y revient)
+// Pendant une manche, chacun déclare son résultat : « tenu » (success), « calé » (fail), ou l'efface (none)
+app.post('/api/pique/play', requireAuth, wrap(async (req, res) => {
+  if (!PIQUE) return res.status(404).json({ error: 'Pas de jeu de piments' });
+  const result = req.body.result;
+  if (!['success', 'fail', 'none'].includes(result)) return res.status(400).json({ error: 'Réponse invalide' });
+  if (req.user.location === 'away') return res.status(403).json({ error: 'Ça pique se joue sur place.' });
+  const st = piqueState(await getOfficial());
+  if (!st.round || Date.now() >= st.round.closesAt) return res.status(409).json({ error: 'La manche est terminée : attends la prochaine alerte.' });
+  const [me] = await sql`select pique_out from users where id = ${req.user.id}`;
+  if (me?.pique_out && result !== 'none') return res.status(409).json({ error: 'Tu t\'es retiré(e) du jeu : reviens d\'abord dans la partie.' });
+  const error = await piqueSetResult(st.round.n, req.user.id, result);
+  if (error) return res.status(409).json({ error });
+  res.json({ success: true });
+}));
+
+// « Je ne mange pas de piment » : le joueur se retire du jeu (ou y revient)
 app.post('/api/pique/out', requireAuth, wrap(async (req, res) => {
   if (!PIQUE) return res.status(404).json({ error: 'Pas de jeu de piments' });
   const out = req.body.out === true;
@@ -1488,20 +1542,21 @@ async function tortillaDraw(st, { avoid = null } = {}) {
 
 async function tortillaTick() {
   if (!TORTILLA) return;
-  const st = tortillaState(await getOfficial());
+  const official = await getOfficial();
+  const st = tortillaState(official);
   if (st.status !== 'running' || !st.nextAt || Date.now() < st.nextAt) return;
   const claimed = await sql`update official_results set tortilla = ${sql.json({ ...st, nextAt: Date.now() + 120000 })}
     where id = 1 and tortilla->>'nextAt' = ${String(st.nextAt)} returning id`;
   if (!claimed.length) return;
   if (await tortillaPending()) { await saveTortilla({ ...st, nextAt: null }); return; }
-  if (PIQUE && await piquePending()) return; // un piment est en cours de dégustation : on réessaie dans 2 minutes
+  if (PIQUE && piqueState(official).round) return; // une manche de piments est en cours : on réessaie dans 2 minutes
   await tortillaDraw(st);
 }
 
 // Après une suppression (joueur, remise à zéro d'un joueur) : si le tirage en attente a disparu, on relance le minuteur
 async function rearmDraws() {
   const official = await getOfficial();
-  if (PIQUE) { const st = piqueState(official); if (st.status === 'running' && !st.nextAt && !await piquePending()) await savePique({ ...st, nextAt: piqueDelay(st) }); }
+  if (PIQUE) { const st = piqueState(official); if (st.status === 'running' && !st.nextAt && !st.round) await savePique({ ...st, nextAt: piqueDelay(st) }); }
   if (TORTILLA) { const st = tortillaState(official); if (st.status === 'running' && !st.nextAt && !await tortillaPending()) await saveTortilla({ ...st, nextAt: piqueDelay(st) }); }
 }
 
@@ -2125,74 +2180,69 @@ admin.delete('/karaoke/:id', wrap(async (req, res) => {
   res.json({ success: true, message: 'Passage supprimé.' });
 }));
 
-// Télécommande de « Ça pique » : démarrer la soirée, valider les défis, régler le rythme des tirages
+// Télécommande de « Ça pique » : démarrer la soirée, lancer ou clore une manche, corriger les résultats, régler le rythme
 const adminPiqueView = async () => {
   const st = piqueState(await getOfficial());
-  const pending = await piquePending();
   const players = await piquePlayers();
-  const [last] = await sql`
-    select d.id, d.level, d.status, u.pseudo::text as pseudo from pique_draws d join users u on u.id = d.user_id
-    where d.status <> 'pending' order by d.resolved_at desc, d.id desc limit 1`;
+  // La manche que l'admin peut corriger : celle en cours, sinon la dernière
+  const editable = st.round ? st.round.n : st.rounds || null;
+  const rows = editable ? await piqueRoundRows(editable) : [];
   const [{ phones }] = await sql`select count(distinct user_id) as phones from push_subs`;
   return {
-    enabled: true, status: st.status, min: st.min, max: st.max, nextAt: st.nextAt, startedAt: st.startedAt, now: Date.now(),
-    pending: pending ? { id: pending.id, pseudo: pending.pseudo, pepper: pepperOf(pending.level) } : null,
-    last: last ? { id: last.id, pseudo: last.pseudo, status: last.status, pepper: pepperOf(last.level) } : null,
-    players, total: PEPPERS.length, push: Boolean(VAPID), phones
+    enabled: true, status: st.status, min: st.min, max: st.max, window: st.window, nextAt: st.nextAt, startedAt: st.startedAt, now: Date.now(),
+    round: st.round, editable,
+    players: players.map(p => {
+      const row = rows.find(r => r.user_id === p.id);
+      return { ...p, result: row ? row.status : null, pepper: row ? pepperOf(row.level) : pepperOf(p.level + 1) };
+    }),
+    total: PEPPERS.length, push: Boolean(VAPID), phones
   };
 };
 
 admin.get('/pique', wrap(async (req, res) => {
   if (!PIQUE) return res.json({ enabled: false });
-  await piqueTick().catch(e => console.error('Ça pique, tirage automatique :', e));
+  await piqueTick().catch(e => console.error('Ça pique, alerte automatique :', e));
   res.json(await adminPiqueView());
 }));
 
 admin.post('/pique', wrap(async (req, res) => {
   if (!PIQUE) return res.status(404).json({ error: 'Pas de jeu de piments' });
   const st = piqueState(await getOfficial());
-  const pending = await piquePending();
   const action = req.body.action;
   const stale = () => res.status(409).json({ error: "Action impossible à cette étape (l'écran n'était peut-être plus à jour)." });
   let message = null;
 
   if (action === 'start' && st.status === 'idle') {
-    // Démarrer la soirée : le premier tirage tombera tout seul, après un délai tiré au hasard
-    await savePique({ ...st, status: 'running', startedAt: Date.now(), nextAt: pending ? null : piqueDelay(st) });
-    message = 'La soirée est démarrée : le premier tirage au sort tombera tout seul.';
+    // Démarrer la soirée : la première alerte tombera toute seule, après un délai tiré au hasard
+    await savePique({ ...st, status: 'running', startedAt: Date.now(), nextAt: st.round ? null : piqueDelay(st) });
+    message = 'La soirée est démarrée : la première alerte tombera toute seule.';
   } else if (action === 'pause' && st.status === 'running') {
     await savePique({ ...st, status: 'paused', nextAt: null });
   } else if (action === 'resume' && st.status === 'paused') {
-    await savePique({ ...st, status: 'running', nextAt: pending ? null : piqueDelay(st) });
+    await savePique({ ...st, status: 'running', nextAt: st.round ? null : piqueDelay(st) });
   } else if (action === 'interval') {
     const min = piqueMinutes(req.body.min, null);
     const max = piqueMinutes(req.body.max, null);
-    if (!min || !max || max < min) return res.status(400).json({ error: 'Rythme invalide : entre 1 et 180 minutes, le minimum avant le maximum.' });
-    const next = { ...st, min, max };
-    // Un tirage déjà programmé est replanifié avec le nouveau rythme
+    const window = req.body.window === undefined ? st.window : piqueMinutes(req.body.window, null);
+    if (!min || !max || max < min || !window) return res.status(400).json({ error: 'Rythme invalide : entre 1 et 180 minutes, le minimum avant le maximum.' });
+    const next = { ...st, min, max, window };
+    // Une alerte déjà programmée est replanifiée avec le nouveau rythme (la manche en cours garde sa durée)
     if (st.status === 'running' && st.nextAt) next.nextAt = piqueDelay(next);
     await savePique(next);
-    message = `Un tirage toutes les ${min} à ${max} minutes.`;
-  } else if (action === 'draw' && st.status !== 'idle' && !pending) {
-    const draw = await piqueDraw(st);
-    if (!draw) return res.status(409).json({ error: 'Personne à tirer au sort : tout le monde a fini, ou s\'est retiré du jeu.' });
-  } else if ((action === 'success' || action === 'fail') && pending && pending.id === Number(req.body.id)) {
-    const points = action === 'success' ? pepperOf(pending.level).points : 0;
-    await sql`update pique_draws set status = ${action}, points = ${points}, resolved_at = now() where id = ${pending.id} and status = 'pending'`;
-    await recalculatePiquePoints();
-    if (st.status === 'running') await savePique({ ...st, nextAt: piqueDelay(st) });
-  } else if (action === 'skip' && pending && pending.id === Number(req.body.id)) {
-    // La personne tirée n'est pas là : on annule ce tirage et on en fait un autre tout de suite
-    await sql`delete from pique_draws where id = ${pending.id}`;
-    const draw = await piqueDraw(st, { exclude: pending.user_id });
-    if (!draw && st.status === 'running') await savePique({ ...st, nextAt: piqueDelay(st) });
-  } else if (action === 'undo' && !pending) {
-    // Erreur de bouton : le dernier défi validé redevient « en attente »
-    const [last] = await sql`select id from pique_draws where status <> 'pending' order by resolved_at desc, id desc limit 1`;
-    if (!last) return stale();
-    await sql`update pique_draws set status = 'pending', points = 0, resolved_at = null where id = ${last.id}`;
-    await recalculatePiquePoints();
-    await savePique({ ...st, nextAt: null });
+    message = `Une alerte ${min} à ${max} minutes après chaque manche, et ${window} minute${window > 1 ? 's' : ''} pour jouer.`;
+  } else if (action === 'alert' && st.status !== 'idle' && !st.round) {
+    const round = await piqueOpen(st);
+    if (!round) return res.status(409).json({ error: 'Personne pour jouer : tout le monde a fini, ou s\'est retiré du jeu.' });
+    message = `Manche n° ${round.n} lancée : tout le monde peut jouer.`;
+  } else if (action === 'close' && st.round && st.round.n === Number(req.body.round)) {
+    await savePique(piqueClosed(st));
+    message = `Manche n° ${st.round.n} terminée.`;
+  } else if (action === 'set' && ['success', 'fail', 'none'].includes(req.body.result)) {
+    // Correction par l'organisateur, sur la manche en cours ou sur la dernière
+    const editable = st.round ? st.round.n : st.rounds || null;
+    if (!editable || editable !== Number(req.body.round)) return stale();
+    const error = await piqueSetResult(editable, Number(req.body.userId), req.body.result);
+    if (error) return res.status(409).json({ error });
   } else if (action === 'out') {
     const [target] = await sql`update users set pique_out = ${req.body.out === true} where id = ${Number(req.body.userId)} returning id`;
     if (!target) return res.status(404).json({ error: 'Joueur non trouvé' });
@@ -2204,7 +2254,7 @@ admin.post('/pique', wrap(async (req, res) => {
   } else if (action === 'reset') {
     await sql`delete from pique_draws`;
     await recalculatePiquePoints();
-    await savePique({ status: 'idle', startedAt: null, nextAt: null, min: st.min, max: st.max });
+    await savePique(piqueIdle(st));
     message = 'Ça pique est remis à zéro.';
   } else {
     return stale();
@@ -2312,7 +2362,7 @@ async function resetGames(games) {
       if (g === 'pique') {
         const st = piqueState(official);
         await tx`delete from pique_draws`;
-        await tx`update official_results set pique = ${tx.json({ status: 'idle', startedAt: null, nextAt: null, min: st.min, max: st.max })} where id = 1`;
+        await tx`update official_results set pique = ${tx.json(piqueIdle(st))} where id = 1`;
         await tx`update scores set pique_points = 0`;
       }
       if (g === 'mini') { await tx`delete from mini_games`; await tx`delete from geo_runs`; await tx`update scores set mini_points = 0`; }
