@@ -363,12 +363,13 @@ const blindTest2 = {
 };
 
 // ============================================
-// ÇA PIQUE : 8 piments, du plus doux au plus fort (réservé aux personnes sur place).
+// ÇA PIQUE : les 8 sauces piquantes du coffret, de la plus douce à la plus forte (réservé aux personnes sur place).
 // Une fois la soirée démarrée par l'admin, l'appli lance une alerte toute seule, à intervalles irréguliers
 // (`interval`, en minutes après la manche précédente). Pas de tirage au sort : chaque alerte ouvre une manche
-// de `window` minutes où tout le monde peut jouer. Chacun tente son piment suivant et déclare son résultat ;
-// chaque piment réussi rapporte ses `points` au classement général. Rythme réglable depuis la télécommande.
-// L'ordre de la liste est l'ordre de dégustation : adapter les noms aux piments réellement achetés.
+// de `window` minutes où tout le monde peut jouer. Chacun tente sa sauce suivante et déclare son résultat ;
+// chaque sauce réussie rapporte ses `points` au classement général. Rythme réglable depuis la télécommande.
+// L'ordre de la liste est l'ordre de dégustation (celui du coffret). `heat` : ce qu'il y a dedans et la force (Scoville).
+// Le code garde le mot « peppers » pour la liste.
 // ============================================
 
 const pique = {
@@ -376,14 +377,14 @@ const pique = {
   interval: { min: 10, max: 20 },
   window: 10,
   peppers: [
-    { name: "Piment d'Espelette", heat: '≈ 2 000 Scoville', points: 2 },
-    { name: 'Jalapeño', heat: '≈ 5 000 Scoville', points: 3 },
-    { name: 'Serrano', heat: '≈ 15 000 Scoville', points: 4 },
-    { name: 'Piment de Cayenne', heat: '≈ 40 000 Scoville', points: 5 },
-    { name: 'Piment oiseau', heat: '≈ 100 000 Scoville', points: 6 },
-    { name: 'Habanero', heat: '≈ 250 000 Scoville', points: 8 },
-    { name: 'Bhut Jolokia', heat: '≈ 1 000 000 Scoville', points: 10 },
-    { name: 'Carolina Reaper', heat: '≈ 1 600 000 Scoville', points: 12 }
+    { name: 'Naga', heat: 'Curry vert · 30 000 SHU', points: 2 },
+    { name: 'Poulpe Fiction', heat: 'Encre de seiche · 40 000 SHU', points: 3 },
+    { name: 'Kurama', heat: 'Clémentine, habanero, vanille · 60 000 SHU', points: 4 },
+    { name: 'Santa Muerte', heat: 'Raisin, jalapeño · 90 000 SHU', points: 5 },
+    { name: 'Saimiri', heat: 'Mangue, gingembre, passion · 150 000 SHU', points: 6 },
+    { name: 'Bagheera', heat: 'Myrtille, whisky · 300 000 SHU', points: 8 },
+    { name: 'Shiva', heat: 'Le piment, sans artifice · 500 000 SHU', points: 10 },
+    { name: 'Kong', heat: 'Ail confit, oignon caramélisé, trois piments · + 1 000 000 SHU', points: 12 }
   ]
 };
 

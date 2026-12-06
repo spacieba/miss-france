@@ -318,7 +318,7 @@ async function loadUne() {
         { go: 'culture-g', title: 'La Culture G', sub: cg.totalAnswers ? `${cg.totalAnswers}/${cg.totalQuestions} réponses` : 'Le vrai test des candidates', pts: s.culture_g_score },
         ...(isAway() ? [] : [{ go: 'blind', title: 'Le blind test', sub: `En direct, à ${placeName()}`, pts: s.blind_points }]),
         ...(isAway() ? [] : [{ go: 'karaoke', title: 'Miss Karaoké', sub: `On chante, le public note · à ${placeName()}`, pts: s.karaoke_points }]),
-        ...(isAway() || !App.edition.pique ? [] : [{ go: 'pique', title: App.edition.pique.name, sub: `${App.edition.pique.count} piments de plus en plus forts · tout le monde joue à chaque alerte`, pts: s.pique_points }]),
+        ...(isAway() || !App.edition.pique ? [] : [{ go: 'pique', title: App.edition.pique.name, sub: `${App.edition.pique.count} sauces de plus en plus fortes · tout le monde joue à chaque alerte`, pts: s.pique_points }]),
         ...(isAway() || !App.edition.tortilla ? [] : [{ go: 'tortilla', title: App.edition.tortilla.name, sub: `Duels tirés au sort · ${App.edition.tortilla.points} pts la victoire`, pts: s.tortilla_points }]),
         ...(!App.edition.mini ? [] : [
             { go: 'p4', title: 'Puissance 4', sub: `Défie qui tu veux, même à distance · ${App.edition.mini.points} pts la victoire`, pts: miniPts('p4') },

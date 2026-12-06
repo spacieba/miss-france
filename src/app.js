@@ -1325,8 +1325,8 @@ async function piqueNotify(round, players, st) {
     const p = pepperOf(level);
     return pushSend(list, {
       tag: 'pique', url: '/app.html#pique', title: `🌶️ Ça pique ! Manche n° ${round.n}`,
-      body: p ? `Tout le monde peut jouer pendant ${minutes}. Ton piment : le n° ${level} (${p.name}), +${p.points} pts si tu tiens !`
-        : `Tout le monde peut jouer pendant ${minutes} : chacun goûte son piment suivant.`
+      body: p ? `Tout le monde peut jouer pendant ${minutes}. Ta sauce : la n° ${level} (${p.name}), +${p.points} pts si tu tiens !`
+        : `Tout le monde peut jouer pendant ${minutes} : chacun goûte sa sauce suivante.`
     });
   }));
 }
@@ -1387,7 +1387,7 @@ async function piqueSetResult(n, userId, result) {
     const player = (await piquePlayers()).find(p => p.id === userId);
     if (!player) return 'Ça pique se joue sur place.';
     const pepper = pepperOf(player.level + 1);
-    if (!pepper) return 'Tous les piments sont déjà réussis.';
+    if (!pepper) return 'Toutes les sauces sont déjà réussies.';
     await sql`insert into pique_draws (user_id, level, status, points, round_id, resolved_at)
       values (${userId}, ${pepper.level}, ${result}, ${result === 'success' ? pepper.points : 0}, ${n}, now())
       on conflict (round_id, user_id) do nothing`;

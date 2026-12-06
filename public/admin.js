@@ -212,7 +212,7 @@ async function adminUserAct(id, act) {
             const data = await api(`/api/admin/users/${id}/photo`, { method: 'DELETE' });
             toast(data.message, 'success');
         } else if (act === 'reset') {
-            if (!confirm(`Remettre ${user.pseudo} à zéro ?\n\nSes pronostics, ses réponses, ses votes, ses piments, ses duels et ses passages au karaoké sont effacés, ainsi que les votes reçus pour son costume. Son compte et sa photo restent. Impossible de revenir en arrière.`)) return;
+            if (!confirm(`Remettre ${user.pseudo} à zéro ?\n\nSes pronostics, ses réponses, ses votes, ses sauces piquantes, ses duels et ses passages au karaoké sont effacés, ainsi que les votes reçus pour son costume. Son compte et sa photo restent. Impossible de revenir en arrière.`)) return;
             const data = await api(`/api/admin/users/${id}/reset`, { method: 'POST' });
             toast(data.message, 'success');
         } else if (act === 'delete') {
@@ -248,7 +248,7 @@ async function adminResetGame(game) {
     const label = game === 'all' ? 'toutes les épreuves' : (RESET_GAMES().find(g => g[0] === game) || [])[1];
     if (!label) return toast('Choisis une épreuve.', 'error');
     const what = game === 'all'
-        ? 'Tous les pronostics, réponses, votes, piments, duels et passages au karaoké sont effacés, pour tout le monde. Les joueurs restent inscrits, avec leur photo.'
+        ? 'Tous les pronostics, réponses, votes, sauces piquantes, duels et passages au karaoké sont effacés, pour tout le monde. Les joueurs restent inscrits, avec leur photo.'
         : game === 'pronostics' ? 'Les pronostics de tous les joueurs sont effacés : chacun devra les refaire.'
             : 'Les réponses et les points de cette épreuve sont effacés pour tout le monde.';
     if (!confirm(`Remettre à zéro : ${label} ?\n\n${what}\n\nImpossible de revenir en arrière.`)) return;

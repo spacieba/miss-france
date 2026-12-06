@@ -12,7 +12,7 @@ const Pique = { data: null, key: '', admin: null, adminKey: '', lastResolved: un
 const pEl = (id) => document.getElementById(id);
 const pPts = (n) => `${n} pt${n > 1 ? 's' : ''}`;
 const piqueOn = () => Boolean(App.edition.pique) && !isAway() && !isLocked('pique');
-const pepperLine = (p) => `Piment n° ${p.level} · ${escapeHtml(p.name)}`;
+const pepperLine = (p) => `Sauce n° ${p.level} · ${escapeHtml(p.name)}`;
 
 // ---------- Notifications push ----------
 
@@ -123,9 +123,9 @@ function announcePique(d) {
             <h1 class="reveal-title">Tout le monde <em>à table</em></h1>
             <div class="reveal-gain win">
                 <span class="big">🌶️</span>
-                <span class="txt">${p ? `<strong>${pepperLine(p)}</strong>${p.heat ? `<br>${escapeHtml(p.heat)}` : ''}<br>+${pPts(p.points)} si tu tiens le coup.` : '<strong>Chacun goûte son piment suivant</strong><br>Pas de tirage au sort : joue qui veut.'}</span>
+                <span class="txt">${p ? `<strong>${pepperLine(p)}</strong>${p.heat ? `<br>${escapeHtml(p.heat)}` : ''}<br>+${pPts(p.points)} si tu tiens le coup.` : '<strong>Chacun goûte sa sauce suivante</strong><br>Pas de tirage au sort : joue qui veut.'}</span>
             </div>
-            <p class="hint">${App.user.isAdmin ? `À toi de servir les piments. Chacun déclare son résultat sur son téléphone pendant ${pqLeftText(r)} ; tu peux corriger depuis la télécommande.` : p ? `Pas de tirage au sort : tout le monde peut jouer pendant ${pqLeftText(r)}. Va chercher ton piment auprès de l'organisateur, puis dis ici si tu as tenu.` : 'Tu ne joues pas cette manche : encourage les autres (ou pas).'}</p>
+            <p class="hint">${App.user.isAdmin ? `À toi de servir les sauces. Chacun déclare son résultat sur son téléphone pendant ${pqLeftText(r)} ; tu peux corriger depuis la télécommande.` : p ? `Pas de tirage au sort : tout le monde peut jouer pendant ${pqLeftText(r)}. Va chercher ta sauce auprès de l'organisateur, puis dis ici si tu as tenu.` : 'Tu ne joues pas cette manche : encourage les autres (ou pas).'}</p>
             <button type="button" class="btn btn-block btn-between" data-open><span>${App.user.isAdmin ? 'Ouvrir la télécommande' : p ? 'Je joue' : 'Voir le jeu'}</span>${ARROW}</button>
         </div>`;
     el.querySelector('[data-close]').addEventListener('click', closePiqueAnnounce);
@@ -150,11 +150,11 @@ function pqRoundSummary(results) {
 function renderPique() {
     const d = Pique.data;
     const box = pEl('pique-body');
-    if (!d || !d.enabled) { box.innerHTML = '<p class="empty">Pas de piments cette année.</p>'; return; }
+    if (!d || !d.enabled) { box.innerHTML = '<p class="empty">Pas de sauces piquantes cette année.</p>'; return; }
     if (d.away) {
         pEl('pique-kicker').textContent = 'Sur place uniquement';
         box.innerHTML = `<div class="blind-wait"><h2 class="subhead">Ça pique se joue <em>à ${escapeHtml(placeName())}</em></h2>
-            <p class="hint">Les piments se dégustent dans le salon : impossible d'y participer à distance. Les pronostics, la Culture G et le concours de costumes, eux, sont ouverts à tout le monde.</p></div>`;
+            <p class="hint">Les sauces se dégustent dans le salon : impossible d'y participer à distance. Les pronostics, la Culture G et le concours de costumes, eux, sont ouverts à tout le monde.</p></div>`;
         return;
     }
     const r = d.round;
@@ -169,13 +169,13 @@ function renderPique() {
         const p = r.pepper || (pqCanPlay(d) ? me.next : null);
         let action = '';
         if (r.mine) {
-            action = `<p class="banner ${r.mine === 'success' ? 'success' : ''}"><span>${r.mine === 'success' ? `Tu as tenu le piment n° ${p.level} : <strong>+${pPts(p.points)}</strong>.` : `Tu as calé sur le piment n° ${p.level}. Tu le retenteras à la prochaine alerte.`}</span></p>
+            action = `<p class="banner ${r.mine === 'success' ? 'success' : ''}"><span>${r.mine === 'success' ? `Tu as tenu la sauce n° ${p.level} : <strong>+${pPts(p.points)}</strong>.` : `Tu as calé sur la sauce n° ${p.level}. Tu la retenteras à la prochaine alerte.`}</span></p>
                 <button type="button" class="btn-link" data-pq-play="none">Erreur ? Effacer ma réponse</button>`;
         } else if (p) {
-            action = `<button type="button" class="btn btn-blue btn-block btn-between" data-pq-play="success"><span>Je l'ai mangé : +${pPts(p.points)}</span>${ARROW}</button>
+            action = `<button type="button" class="btn btn-blue btn-block btn-between" data-pq-play="success"><span>J'ai tenu : +${pPts(p.points)}</span>${ARROW}</button>
                 <div style="height: 10px;"></div>
                 <button type="button" class="btn btn-ghost btn-block btn-between" data-pq-play="fail"><span>J'ai calé</span>${ARROW}</button>
-                <p class="hint" style="margin-top: 10px;">${App.user.isAdmin ? 'L\'organisateur joue aussi : sers-toi, et réponds honnêtement.' : 'Va chercher ton piment auprès de l\'organisateur, puis réponds honnêtement : tout le monde te regarde.'} Tu ne joues pas cette manche ? Ne touche à rien.</p>`;
+                <p class="hint" style="margin-top: 10px;">${App.user.isAdmin ? 'L\'organisateur joue aussi : sers-toi, et réponds honnêtement.' : 'Va chercher ta sauce auprès de l\'organisateur, puis réponds honnêtement : tout le monde te regarde.'} Tu ne joues pas cette manche ? Ne touche à rien.</p>`;
         } else if (me && me.out) {
             action = '<p class="hint">Tu t\'es retiré(e) du jeu : tu regardes les autres souffrir.</p>';
         } else if (me) {
@@ -192,7 +192,7 @@ function renderPique() {
     } else if (d.status === 'idle') {
         top = `<div class="blind-wait">
             <h2 class="subhead">La soirée n'a pas encore <em>démarré</em></h2>
-            <p class="hint">Dès que l'organisateur lance la soirée, une alerte « Ça pique » tombe de temps en temps, sans prévenir. Pas de tirage au sort : à chaque alerte, tout le monde peut jouer et goûter son piment suivant. ${total} piments, du plus doux au plus fort.</p></div>`;
+            <p class="hint">Dès que l'organisateur lance la soirée, une alerte « Ça pique » tombe de temps en temps, sans prévenir. Pas de tirage au sort : à chaque alerte, tout le monde peut jouer et goûter sa sauce suivante. ${total} sauces, de la plus douce à la plus forte.</p></div>`;
     } else {
         top = `<div class="blind-wait">
             ${d.status === 'running' ? '<div class="blind-pulse pq-pulse" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>' : ''}
@@ -205,20 +205,20 @@ function renderPique() {
 
     const level = me ? me.level : 0;
     const ladder = `
-        <h2 class="subhead">${me ? 'Mon <em>échelle</em>' : `Les <em>${total} piments</em>`}</h2>
-        ${me ? `<p class="hint">${me.out ? 'Tu t\'es retiré(e) du jeu.' : level >= total ? 'Tu as tout goûté. Respect éternel du comité.' : `${level} piment${level > 1 ? 's' : ''} réussi${level > 1 ? 's' : ''} sur ${total}. À la prochaine alerte : le n° ${level + 1}.`}</p>` : ''}
+        <h2 class="subhead">${me ? 'Mon <em>échelle</em>' : `Les <em>${total} sauces</em>`}</h2>
+        ${me ? `<p class="hint">${me.out ? 'Tu t\'es retiré(e) du jeu.' : level >= total ? 'Tu as tout goûté. Respect éternel du comité.' : `${level} sauce${level > 1 ? 's' : ''} réussie${level > 1 ? 's' : ''} sur ${total}. À la prochaine alerte : la n° ${level + 1}.`}</p>` : ''}
         <ol class="pq-ladder">${d.peppers.map(p => {
             const done = me && p.level <= level;
             const next = me && !me.out && p.level === level + 1;
             return `<li class="${done ? 'done' : next ? 'next' : ''}"><span class="r">${p.level}</span>
-                <span class="n">${escapeHtml(p.name)}${p.heat ? `<small>${escapeHtml(p.heat)}${next ? ' · ton prochain' : ''}</small>` : ''}</span>
+                <span class="n">${escapeHtml(p.name)}${p.heat ? `<small>${escapeHtml(p.heat)}${next ? ' · ta prochaine' : ''}</small>` : ''}</span>
                 <span class="p">${done ? `✓ +${p.points}` : `+${pPts(p.points)}`}</span></li>`;
         }).join('')}</ol>
-        ${me ? `<button type="button" class="btn-link" data-pq-out="${me.out ? '0' : '1'}" style="margin-top: 12px;">${me.out ? 'Finalement je joue : revenir dans la partie' : 'Je ne mange pas de piment : me retirer du jeu'}</button>` : ''}`;
+        ${me ? `<button type="button" class="btn-link" data-pq-out="${me.out ? '0' : '1'}" style="margin-top: 12px;">${me.out ? 'Finalement je joue : revenir dans la partie' : 'Je ne mange pas épicé : me retirer du jeu'}</button>` : ''}`;
 
     let rank = 0;
     const ranking = !d.ranking.length ? '' : `
-        <h2 class="subhead">Le <em>classement</em> des piments</h2>
+        <h2 class="subhead">Le <em>classement</em> des sauces</h2>
         <ol class="blind-rank-list">${d.ranking.map((x, i) => {
             if (i === 0 || x.points !== d.ranking[i - 1].points) rank = i + 1;
             return `<li class="${x.me ? 'me' : ''}"><span class="r">${rank}</span>
@@ -231,7 +231,7 @@ function renderPique() {
         <ul class="rules">${d.history.map(h => `<li><span>${escapeHtml(h.pseudo)} · n° ${h.pepper.level} ${escapeHtml(h.pepper.name)}</span><strong>${h.status === 'success' ? `+${h.points}` : 'calé'}</strong></li>`).join('')}</ul>`;
 
     box.innerHTML = top + pushCardHtml() + ladder + ranking + history
-        + '<p class="hint" style="margin-top: 16px;">Chaque piment réussi rapporte ses points au classement général. Un piment raté ou refusé ne coûte rien : on le retentera à la prochaine alerte.</p>';
+        + '<p class="hint" style="margin-top: 16px;">Chaque sauce réussie rapporte ses points au classement général. Une sauce ratée ou refusée ne coûte rien : on la retentera à la prochaine alerte.</p>';
 }
 
 async function refreshPique({ force = false } = {}) {
@@ -253,8 +253,8 @@ async function refreshPique({ force = false } = {}) {
     const marks = shown.map(x => `${x.id}:${x.status}`);
     if (Pique.lastResolved !== undefined) {
         shown.filter(x => !x.me && !Pique.lastResolved.includes(`${x.id}:${x.status}`)).forEach(x => {
-            if (x.status === 'success') { toast(`${x.pseudo} a tenu le piment n° ${x.pepper.level} !`, 'success'); MFX.good(); }
-            else toast(`${x.pseudo} a calé sur le piment n° ${x.pepper.level}.`);
+            if (x.status === 'success') { toast(`${x.pseudo} a tenu la sauce n° ${x.pepper.level} !`, 'success'); MFX.good(); }
+            else toast(`${x.pseudo} a calé sur la sauce n° ${x.pepper.level}.`);
         });
     }
     Pique.lastResolved = marks;
@@ -273,8 +273,8 @@ async function playPique(button) {
     Pique.busy = true; button.disabled = true;
     try {
         await api('/api/pique/play', { method: 'POST', body: { result } });
-        if (result === 'success') { toast(p ? `Piment n° ${p.level} réussi : +${pPts(p.points)} !` : 'Piment réussi !', 'success'); MFX.fanfare(); confetti(70); }
-        else if (result === 'fail') { toast('Raté pour cette fois. Tu le retenteras à la prochaine alerte.'); MFX.bad(); }
+        if (result === 'success') { toast(p ? `Sauce n° ${p.level} réussie : +${pPts(p.points)} !` : 'Sauce réussie !', 'success'); MFX.fanfare(); confetti(70); }
+        else if (result === 'fail') { toast('Raté pour cette fois. Tu la retenteras à la prochaine alerte.'); MFX.bad(); }
     } catch (err) { toast(err.message, 'error'); }
     Pique.busy = false;
     await refreshPique({ force: true }).catch(() => {});
@@ -289,7 +289,7 @@ function updatePiqueBanner() {
     const r = d && d.round;
     const concerned = r && (App.user.isAdmin || (pqCanPlay(d) && !r.mine));
     banner.hidden = !concerned || App.current === 'pique' || !piqueOn();
-    if (r) pEl('pique-banner-text').textContent = pqCanPlay(d) && !r.mine ? `Ça pique : à toi de jouer (piment n° ${d.me.next.level})` : `Ça pique : manche n° ${r.n} en cours`;
+    if (r) pEl('pique-banner-text').textContent = pqCanPlay(d) && !r.mine ? `Ça pique : à toi de jouer (sauce n° ${d.me.next.level})` : `Ça pique : manche n° ${r.n} en cours`;
 }
 
 // ---------- Télécommande (admin) ----------
@@ -445,7 +445,7 @@ App.loaders.pique = loadPique;
 const PIQUE_CONFIRM = {
     start: 'Démarrer la soirée ?\n\nÀ partir de maintenant, l\'appli lance une alerte « Ça pique » toute seule, de temps en temps. À chaque alerte, tout le monde peut jouer.',
     alert: 'Lancer une alerte maintenant ?\n\nTout le monde sur place est prévenu et peut jouer.',
-    reset: 'Remettre Ça pique à zéro ?\n\nTous les défis et les points des piments sont effacés, et la soirée devra être redémarrée.'
+    reset: 'Remettre Ça pique à zéro ?\n\nTous les défis et les points des sauces sont effacés, et la soirée devra être redémarrée.'
 };
 
 document.addEventListener('app:ready', () => {
@@ -464,7 +464,7 @@ document.addEventListener('app:ready', () => {
         const out = e.target.closest('[data-pq-out]:not([data-pq-act])');
         if (out) {
             const leaving = out.dataset.pqOut === '1';
-            if (leaving && !confirm('Te retirer du jeu ?\n\nLes alertes ne te proposeront plus de piment. Tu pourras revenir quand tu veux.')) return;
+            if (leaving && !confirm('Te retirer du jeu ?\n\nLes alertes ne te proposeront plus de sauce. Tu pourras revenir quand tu veux.')) return;
             try { await api('/api/pique/out', { method: 'POST', body: { out: leaving } }); await refreshPique({ force: true }); }
             catch (err) { toast(err.message, 'error'); }
             return;
