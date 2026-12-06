@@ -145,7 +145,7 @@ app.use((req, res, next) => {
       if (settled) return;
       console.error('Base muette, connexion recyclée :', req.method, req.path);
       if (Date.now() - lastRecycle > 3000) { lastRecycle = Date.now(); sql.recycle?.(); }
-      if (!res.headersSent) res.status(503).json({ error: 'Le serveur a eu un hoquet. Réessaie dans un instant.' });
+      if (!res.headersSent) res.status(503).json({ error: HICCUP });
     }, WATCHDOG_MS);
     res.on('finish', () => clearTimeout(guard));
     res.on('close', () => clearTimeout(guard));
@@ -282,7 +282,18 @@ Object.entries(cultureGQuestions).forEach(([key, cat]) =>
 const cultureGTotalQuestions = cultureGIndex.size;
 const cultureGTotalPoints = Object.values(cultureGQuestions).reduce((t, c) => t + c.totalPoints, 0);
 
-const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+// Erreurs du client Postgres quand la connexion est coupée (recyclage, coupure réseau) : la base va bien
+const DB_CUT = new Set(['CONNECTION_DESTROYED', 'CONNECTION_CLOSED', 'CONNECTION_ENDED', 'CONNECT_TIMEOUT']);
+const HICCUP = 'Le serveur a eu un hoquet. Réessaie dans un instant.';
+
+// Une lecture (GET) interrompue par une coupure de connexion est refaite une fois, sur une connexion neuve.
+// Les écritures ne sont jamais rejouées : on ne sait pas si la base les a déjà prises en compte.
+const wrap = fn => (req, res, next) => {
+  const run = () => Promise.resolve().then(() => fn(req, res, next));
+  run()
+    .catch(err => (req.method === 'GET' && DB_CUT.has(err?.code) && !res.headersSent ? run() : Promise.reject(err)))
+    .catch(next);
+};
 
 // URL de la photo costume (versionnée pour le cache)
 const photoUrl = (userId, version) => (version ? `/api/photos/${userId}?v=${version}` : null);
@@ -2737,10 +2748,11 @@ app.use((err, req, res, next) => {
     return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'Photo trop lourde (4 Mo maximum)' : 'Upload invalide' });
   }
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Requête invalide' });
-  const status = err.status || err.statusCode || 500;
+  const cut = DB_CUT.has(err.code);
+  const status = cut ? 503 : (err.status || err.statusCode || 500);
   if (status >= 500) console.error('Erreur serveur:', err);
   if (res.headersSent) return; // le garde-fou a déjà répondu
-  res.status(status).json({ error: status >= 500 ? 'Erreur serveur' : err.message });
+  res.status(status).json({ error: cut ? HICCUP : status >= 500 ? 'Erreur serveur' : err.message });
 });
 
 module.exports = app;

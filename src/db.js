@@ -12,7 +12,12 @@ if (!process.env.DATABASE_URL) {
 const create = () => postgres(process.env.DATABASE_URL, {
   prepare: false,
   ssl: process.env.DATABASE_SSL === 'disable' ? false : 'require',
-  max: process.env.VERCEL ? 1 : 5,
+  max: process.env.VERCEL ? 3 : 5,
+  // Une seule requête à la fois par connexion. Par défaut, le client en envoie plusieurs d'affilée sans
+  // attendre les réponses ; or, sans requêtes préparées, chaque requête à paramètres part en deux temps,
+  // et le pooler (mode transaction) rend la connexion à la base entre deux requêtes : la seconde se perdait
+  // en route, la connexion restait muette 8 s et toutes les requêtes en attente tombaient en « Erreur serveur ».
+  max_pipeline: 0,
   idle_timeout: 20,
   connect_timeout: 5, // une connexion qui cale est retentée avant le garde-fou de src/app.js (8 s)
   types: {
