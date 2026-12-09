@@ -40,11 +40,30 @@ function recycle() {
   if (old) old.end({ timeout: 0 }).catch(() => {});
 }
 
+// Transactions : le `begin` du client ne fonctionne pas avec `max_pipeline: 0` (il ne réserve la connexion
+// qu'au moment d'un envoi groupé, et refuse alors la transaction : UNSAFE_TRANSACTION). On réserve donc
+// nous-mêmes une connexion pour toute la transaction : begin, les requêtes de `fn(tx)`, puis commit ou rollback.
+async function begin(fn) {
+  const tx = await client().reserve();
+  try {
+    await tx`begin`;
+    const result = await fn(tx);
+    await tx`commit`;
+    return result;
+  } catch (error) {
+    await tx`rollback`.catch(() => {});
+    throw error;
+  } finally {
+    try { tx.release(); } catch { /* connexion déjà fermée (recyclage) */ }
+  }
+}
+
 // Le reste du code garde un seul `sql` : il renvoie toujours vers le client en cours.
 const sql = new Proxy(function () {}, {
   apply: (_target, _this, args) => client()(...args),
   get: (_target, prop) => {
     if (prop === 'recycle') return recycle;
+    if (prop === 'begin') return begin;
     const c = client();
     const value = c[prop];
     return typeof value === 'function' ? value.bind(c) : value;
