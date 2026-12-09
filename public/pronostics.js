@@ -1,9 +1,10 @@
 /* ============================================================
-   Pronostics : Top 15, Top 5, podium — enregistrement automatique
+   Pronostics : coups de cœur sur photo (avant l'émission), Top 15, Top 5, podium — enregistrement automatique
    ============================================================ */
 
 const Prono = {
     panel: 'p-top15',
+    photo: [],
     top15: [], bonus15: '', or: '',
     top5: [], bonus5: '',
     final: ['', '', '', '', ''],
@@ -15,7 +16,25 @@ const ZOOM_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const RANK_LABELS = () => [`Miss France ${App.edition.year}`, '1re dauphine', '2e dauphine', '3e dauphine', '4e dauphine'];
 
 const step = () => App.official.current_step || 0;
-const lockedPanel = (panel) => ({ 'p-top15': step() >= 1, 'p-top5': step() >= 2, 'p-final': step() >= 3 }[panel]);
+// Coups de cœur sur photo : clos à heure fixe (30 minutes avant l'émission), ou dès que le premier tour est validé
+const photoCfg = () => App.edition.photoProno || null;
+const photoClosed = () => !photoCfg() || Date.now() >= photoCfg().closesAt || step() >= 1;
+const lockedPanel = (panel) => ({ 'p-photo': photoClosed(), 'p-top15': step() >= 1, 'p-top5': step() >= 2, 'p-final': step() >= 3 }[panel]);
+const closingText = () => {
+    const d = new Date(photoCfg().closesAt);
+    const day = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Paris' });
+    const time = d.toLocaleTimeString('fr-FR', { hour: 'numeric', minute: '2-digit', timeZone: 'Europe/Paris' }).replace(':', ' h ');
+    return `${day} à ${time}`;
+};
+// Points d'un coup de cœur, selon les tours déjà validés
+function photoPoints(name) {
+    const p = photoCfg().points;
+    let pts = 0;
+    if (step() >= 1 && App.official.top15.includes(name)) pts += p.semi;
+    if (step() >= 2 && App.official.top5.includes(name)) pts += p.top5;
+    if (step() >= 3 && App.official.classement_final[0] === name) pts += p.miss;
+    return pts;
+}
 
 function candidatesForTop5() {
     return step() >= 1 && App.official.top15.length ? App.official.top15 : App.candidates.map(c => c.name);
@@ -64,6 +83,36 @@ function syncSelectPhoto(selectId, imgId) {
 }
 
 // ---------- Rendu des panneaux ----------
+
+function renderPhoto() {
+    const cfg = photoCfg();
+    $('seg-photo').hidden = !cfg;
+    if (!cfg) return;
+    const closed = photoClosed();
+    const judged = step() >= 1;
+    $('photo-grid').innerHTML = App.candidates.map(c => {
+        const selected = Prono.photo.includes(c.name);
+        let verdict = '', verdictClass = '';
+        if (judged && selected) {
+            const pts = photoPoints(c.name);
+            verdict = pts ? `+${pts} pts` : 'Raté';
+            verdictClass = pts ? 'result-ok' : 'result-ko';
+        }
+        return candCard(c.name, { selected, order: Prono.photo.indexOf(c.name) + 1, locked: closed, verdict, verdictClass });
+    }).join('');
+    const p = cfg.points;
+    $('photo-hint').textContent = `Avant l'émission, sur photo uniquement : choisis tes ${cfg.picks} coups de cœur. Chacun rapporte ${p.semi} points s'il entre dans le Top ${SEMI()}, ${p.top5} de plus s'il atteint le Top 5, et ${p.miss} points bonus si Miss France est parmi eux.`;
+    let banner;
+    if (judged) {
+        const total = Prono.photo.reduce((n, name) => n + photoPoints(name), 0);
+        banner = `<div class="banner success"><span>Tes coups de cœur sur photo t'ont rapporté <strong>${total}</strong> point${total > 1 ? 's' : ''} pour l'instant.</span></div>`;
+    } else if (closed) {
+        banner = `<div class="banner blue"><span>Les coups de cœur sont clos${Prono.photo.length ? '' : ' (tu n\'en avais pas choisi)'}. Verdict pendant l'émission.</span></div>`;
+    } else {
+        banner = `<div class="banner blue"><span>Clôture <strong>${escapeHtml(closingText())}</strong>, 30 minutes avant le début de l'émission.</span></div>`;
+    }
+    $('photo-banner').innerHTML = banner;
+}
 
 function renderTop15() {
     const locked = lockedPanel('p-top15');
@@ -143,12 +192,14 @@ function renderFinal() {
 function updateHeader() {
     const panel = Prono.panel;
     const titles = { 'p-top15': String(SEMI()), 'p-top5': '5', 'p-final': '' };
-    $('pronos-title').innerHTML = panel === 'p-final' ? 'Le <em>podium</em>' : `Top <em>${titles[panel]}</em>`;
+    $('pronos-title').innerHTML = panel === 'p-photo' ? 'Coups de <em>cœur</em>' : panel === 'p-final' ? 'Le <em>podium</em>' : `Top <em>${titles[panel]}</em>`;
     let n, max;
-    if (panel === 'p-top15') { n = Prono.top15.length; max = SEMI(); }
+    if (panel === 'p-photo') { n = Prono.photo.length; max = photoCfg() ? photoCfg().picks : 5; }
+    else if (panel === 'p-top15') { n = Prono.top15.length; max = SEMI(); }
     else if (panel === 'p-top5') { n = Prono.top5.length; max = 5; }
     else { n = Prono.final.filter(Boolean).length; max = 5; }
     $('prono-count').innerHTML = `${String(n).padStart(2, '0')}<small>sur ${max}</small>`;
+    $('done-photo').textContent = photoCfg() && Prono.photo.length === photoCfg().picks ? '✓' : '';
     $('done-top15').textContent = Prono.top15.length === SEMI() ? '✓' : '';
     $('done-top5').textContent = Prono.top5.length === 5 ? '✓' : '';
     $('done-final').textContent = Prono.final.every(Boolean) ? '✓' : '';
@@ -172,7 +223,9 @@ async function savePanel(panel) {
     Prono.status[panel] = 'saving';
     updateHeader();
     try {
-        if (panel === 'p-top15') {
+        if (panel === 'p-photo') {
+            await api('/api/pronostics/photo', { method: 'POST', body: { picks: Prono.photo } });
+        } else if (panel === 'p-top15') {
             await api('/api/pronostics/top15', { method: 'POST', body: { top15: Prono.top15, bonusTop15: Prono.bonus15 || null, pronoOr: Prono.or || null } });
         } else if (panel === 'p-top5') {
             await api('/api/pronostics/top5', { method: 'POST', body: { top5: Prono.top5, bonusTop5: Prono.bonus5 || null } });
@@ -190,7 +243,7 @@ async function savePanel(panel) {
     } catch (err) {
         Prono.status[panel] = 'error';
         toast(err.message, 'error');
-        if (/verrouill|validé/i.test(err.message)) loadPronostics();
+        if (/verrouill|validé|clos/i.test(err.message)) loadPronostics();
     }
     updateHeader();
 }
@@ -240,7 +293,10 @@ function bindGrid(gridId, listKey, max, panel) {
                 action: {
                     disabled: locked,
                     isSelected: () => Prono[listKey].includes(name),
-                    label: (sel) => locked ? (sel ? 'Dans ma sélection' : 'Sélection verrouillée') : (sel ? `Retirer de mon ${panel === 'p-top15' ? `Top ${SEMI()}` : 'Top 5'}` : `Ajouter à mon ${panel === 'p-top15' ? `Top ${SEMI()}` : 'Top 5'}`),
+                    label: (sel) => {
+                        const what = panel === 'p-photo' ? 'mes coups de cœur' : `mon ${panel === 'p-top15' ? `Top ${SEMI()}` : 'Top 5'}`;
+                        return locked ? (sel ? 'Dans ma sélection' : 'Sélection verrouillée') : (sel ? `Retirer de ${what}` : `Ajouter à ${what}`);
+                    },
                     toggle: () => { if (toggleIn(listKey, name, max, panel)) refreshCard(gridId, listKey, name); }
                 }
             });
@@ -269,6 +325,7 @@ function showPanel(panel) {
 async function loadPronostics() {
     const [pronos] = await Promise.all([api('/api/pronostics'), refreshOfficial()]);
     App.pronos = pronos;
+    Prono.photo = [...(pronos?.photo_picks || [])];
     Prono.top15 = [...(pronos?.top15 || [])];
     Prono.bonus15 = pronos?.bonus_top15 || '';
     Prono.or = pronos?.prono_or || '';
@@ -277,6 +334,7 @@ async function loadPronostics() {
     const f = pronos?.classement_final || [];
     Prono.final = [0, 1, 2, 3, 4].map(i => f[i] || '');
     Prono.status = {};
+    renderPhoto();
     renderTop15();
     renderTop5();
     renderFinal();
@@ -284,7 +342,9 @@ async function loadPronostics() {
     const s = step();
     if (!Prono.opened) {
         Prono.opened = true;
-        showPanel(s >= 2 ? 'p-final' : s >= 1 ? 'p-top5' : 'p-top15');
+        // Tant que les coups de cœur sur photo sont ouverts et incomplets, c'est par eux qu'on commence
+        const photoFirst = photoCfg() && !photoClosed() && Prono.photo.length < photoCfg().picks;
+        showPanel(s >= 2 ? 'p-final' : s >= 1 ? 'p-top5' : photoFirst ? 'p-photo' : 'p-top15');
     } else {
         showPanel(Prono.panel);
     }
@@ -292,6 +352,7 @@ async function loadPronostics() {
 App.loaders.pronostics = loadPronostics;
 
 document.addEventListener('app:ready', () => {
+    if (photoCfg()) bindGrid('photo-grid', 'photo', photoCfg().picks, 'p-photo');
     bindGrid('top15-grid', 'top15', SEMI(), 'p-top15');
     bindGrid('top5-grid', 'top5', 5, 'p-top5');
     document.querySelectorAll('#pronostics .seg-btn').forEach(b => b.addEventListener('click', () => { showPanel(b.dataset.panel); window.scrollTo({ top: 0, behavior: 'smooth' }); }));

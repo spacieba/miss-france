@@ -399,6 +399,9 @@ const mini = { points: 2, cap: 10 };
 module.exports = {
   year: 2027,                          // Titre décerné : Miss France 2027
   electionDate: '2026-12-12',          // Date de la soirée
+  // Coups de cœur sur photo : premier pronostic, avant l'émission (21 h 15). Clôture 30 minutes avant, heure de Paris.
+  // Points par coup de cœur qualifié au premier tour, puis au Top 5 ; bonus si Miss France est parmi eux (30 pts au plus).
+  photoProno: { picks: 5, closesAt: '2026-12-12T20:45:00+01:00', points: { semi: 2, top5: 3, miss: 5 } },
   semiFinalists: 12,                   // Qualifiées au premier tour (12 en 2026, 15 certaines années) : à fixer AVANT l'ouverture des pronostics
   venue: 'Futuroscope Arena (Vienne)',
   // Lieu de la soirée : chaque joueur indique s'il regarde l'élection sur place (« home ») ou ailleurs (« away »).

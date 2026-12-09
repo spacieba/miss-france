@@ -437,7 +437,12 @@ async function loadEdition() {
     document.querySelectorAll('.edition-year').forEach(el => { el.textContent = e.year; });
     const semi = Number(e.semiFinalists) || 15;
     document.querySelectorAll('.semi-n').forEach(el => { el.textContent = semi; });
-    document.querySelectorAll('.rules-max').forEach(el => { el.textContent = semi * 5 + 280 + (e.pique ? e.pique.maxPoints : 0) + (e.mini ? e.mini.cap * 2 : 0); });
+    document.querySelectorAll('.rules-max').forEach(el => { el.textContent = semi * 5 + 280 + (e.photoProno ? e.photoProno.maxPoints : 0) + (e.pique ? e.pique.maxPoints : 0) + (e.mini ? e.mini.cap * 2 : 0); });
+    if (e.photoProno) {
+        $('rules-photo').hidden = false;
+        $('rules-photo-n').textContent = e.photoProno.picks;
+        $('rules-photo-pts').textContent = `${e.photoProno.points.semi} · ${e.photoProno.points.top5} · ${e.photoProno.points.miss}`;
+    }
     if (e.mini) {
         $('rules-mini').hidden = false;
         $('rules-mini-pts').textContent = `${e.mini.points} pts · ${e.mini.cap} max par jeu`;
@@ -502,7 +507,7 @@ function syncAway() {
     const e = App.edition || {};
     const semi = Number(e.semiFinalists) || 15;
     // À distance : sans les deux blind tests (30), le karaoké (15) ni les sauces
-    const max = semi * 5 + 280 + (e.pique ? e.pique.maxPoints : 0) + (e.mini ? e.mini.cap * 2 : 0) - (away ? 45 + (e.pique ? e.pique.maxPoints : 0) : 0);
+    const max = semi * 5 + 280 + (e.photoProno ? e.photoProno.maxPoints : 0) + (e.pique ? e.pique.maxPoints : 0) + (e.mini ? e.mini.cap * 2 : 0) - (away ? 45 + (e.pique ? e.pique.maxPoints : 0) : 0);
     document.querySelectorAll('.rules-max').forEach(el => { el.textContent = max; });
     $('rules-max-label').textContent = e.tortilla && !away ? 'Maximum possible, hors duels de tortilla' : 'Maximum possible';
     if (away && ONSITE_SECTIONS.includes(App.current)) go('une');

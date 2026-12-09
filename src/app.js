@@ -28,6 +28,13 @@ const YEAR = edition.year;
 const SEMI = Number(edition.semiFinalists) || 15; // nombre de qualifiées au premier tour
 const candidateNames = new Set(candidates.map(c => c.name));
 
+// Coups de cœur sur photo : un premier pronostic, avant l'émission, clos à heure fixe (edition.photoProno)
+const PHOTO = edition.photoProno?.picks && edition.photoProno?.closesAt ? edition.photoProno : null;
+const PHOTO_CLOSES = PHOTO ? Date.parse(PHOTO.closesAt) : 0;
+const PHOTO_POINTS = { semi: 2, top5: 3, miss: 5, ...(PHOTO?.points || {}) };
+const PHOTO_MAX = PHOTO ? PHOTO.picks * (PHOTO_POINTS.semi + PHOTO_POINTS.top5) + PHOTO_POINTS.miss : 0;
+const photoClosed = () => Date.now() >= PHOTO_CLOSES;
+
 const isProduction = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
 
 if (isProduction && (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32)) {
@@ -316,6 +323,11 @@ function computePronoScore(prono, official) {
   const final = official.classement_final || [];
   const stats = { bonusTop15: false, bonusTop5: false, pronoOr: false };
   let score = 0;
+  // Coups de cœur sur photo : chaque choix rapporte à chaque tour qu'il passe
+  const photo = PHOTO ? (prono.photo_picks || []) : [];
+  if (step >= 1) score += photo.filter(c => top15.includes(c)).length * PHOTO_POINTS.semi;
+  if (step >= 2) score += photo.filter(c => top5.includes(c)).length * PHOTO_POINTS.top5;
+  if (step >= 3 && final[0] && photo.includes(final[0])) score += PHOTO_POINTS.miss;
   if (step >= 1) {
     (prono.top15 || []).forEach(c => { if (top15.includes(c)) score += SCORING.top15; });
     if (prono.bonus_top15 && !top15.includes(prono.bonus_top15)) { score += SCORING.bonusTop15; stats.bonusTop15 = true; }
@@ -386,6 +398,7 @@ app.get('/api/edition', wrap(async (req, res) => {
     pique: PIQUE ? { name: PIQUE.name || 'Ça pique', count: PEPPERS.length, maxPoints: PIQUE_MAX } : null,
     tortilla: TORTILLA ? { name: TORTILLA.name, points: TORTILLA_POINTS } : null,
     mini: MINI ? { points: MINI.points, cap: MINI.cap } : null,
+    photoProno: PHOTO ? { picks: PHOTO.picks, closesAt: PHOTO_CLOSES, closed: photoClosed(), points: PHOTO_POINTS, maxPoints: PHOTO_MAX } : null,
     pushKey: VAPID ? VAPID.publicKey : null,
     year: YEAR,
     semiFinalists: SEMI,
@@ -685,6 +698,18 @@ async function upsertProno(userId, fields) {
     on conflict (user_id) do update set ${sql(row, cols.filter(c => c !== 'user_id'))}`;
 }
 
+app.post('/api/pronostics/photo', requireAuth, wrap(async (req, res) => {
+  if (!PHOTO) return res.status(404).json({ error: 'Pas de pronostic photo cette année' });
+  const official = await getOfficial();
+  if (photoClosed() || official.current_step >= 1) {
+    return res.status(403).json({ error: 'Les coups de cœur sur photo sont clos, tu ne peux plus les modifier.' });
+  }
+  const picks = validateCandidateList(req.body.picks, PHOTO.picks);
+  if (!picks) return res.status(400).json({ error: `Sélection invalide (${PHOTO.picks} candidates maximum, sans doublon).` });
+  await upsertProno(req.user.id, { photo_picks: sql.json(picks) });
+  res.json({ success: true, message: 'Coups de cœur enregistrés !' });
+}));
+
 app.post('/api/pronostics/top15', requireAuth, wrap(async (req, res) => {
   const official = await getOfficial();
   if (official.current_step >= 1) {
@@ -730,7 +755,7 @@ app.post('/api/pronostics/final', requireAuth, wrap(async (req, res) => {
 app.get('/api/pronostics', requireAuth, wrap(async (req, res) => {
   const [p] = await sql`select * from pronostics where user_id = ${req.user.id}`;
   if (!p) return res.json(null);
-  res.json({ ...p, top15: p.top15 || [], top5: p.top5 || [], classement_final: p.classement_final || [], prono_or: p.prono_or || null });
+  res.json({ ...p, photo_picks: p.photo_picks || [], top15: p.top15 || [], top5: p.top5 || [], classement_final: p.classement_final || [], prono_or: p.prono_or || null });
 }));
 
 // Défis : fonctionnalité désactivée (aucun défi défini)

@@ -146,9 +146,16 @@
                 </div>
             </div>
             <div class="seg" role="tablist" aria-label="Étapes des pronostics">
+                <button type="button" class="seg-btn" role="tab" data-panel="p-photo" id="seg-photo" hidden>Photos<span class="done" id="done-photo"></span></button>
                 <button type="button" class="seg-btn active" role="tab" data-panel="p-top15">1 · Top <span class="semi-n">12</span><span class="done" id="done-top15"></span></button>
                 <button type="button" class="seg-btn" role="tab" data-panel="p-top5">2 · Top 5<span class="done" id="done-top5"></span></button>
                 <button type="button" class="seg-btn" role="tab" data-panel="p-final">3 · Podium<span class="done" id="done-final"></span></button>
+            </div>
+
+            <div class="panel" id="p-photo">
+                <div id="photo-banner"></div>
+                <p class="hint" id="photo-hint"></p>
+                <div class="cand-grid" id="photo-grid"></div>
             </div>
 
             <div class="panel active" id="p-top15">
@@ -356,6 +363,7 @@
             </div>
             <h2 class="subhead">Pronostics</h2>
             <ul class="rules">
+                <li id="rules-photo" hidden><span>Coups de cœur sur photo, avant l'émission (<span id="rules-photo-n">5</span> candidates) : par coup de cœur au Top <span class="semi-n">12</span>, puis au Top 5, et si Miss France en fait partie</span><strong id="rules-photo-pts">2 · 3 · 5</strong></li>
                 <li><span>Top <span class="semi-n">12</span> : par candidate bien placée</span><strong>5 pts</strong></li>
                 <li><span>La recalée (pas dans le Top <span class="semi-n">12</span>)</span><strong>10 pts</strong></li>
                 <li><span>Top 5 : par finaliste trouvée</span><strong>8 pts</strong></li>
