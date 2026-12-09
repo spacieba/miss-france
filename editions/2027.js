@@ -402,6 +402,9 @@ module.exports = {
   // Coups de cœur sur photo : premier pronostic, avant l'émission (21 h 15). Clôture 30 minutes avant, heure de Paris.
   // Points par coup de cœur qualifié au premier tour, puis au Top 5 ; bonus si Miss France est parmi eux (30 pts au plus).
   photoProno: { picks: 5, closesAt: '2026-12-12T20:45:00+01:00', points: { semi: 2, top5: 3, miss: 5 } },
+  // Les pronostics (coups de cœur, Top 12, Top 5, podium) s'ouvrent à tous à cette heure, même si l'organisateur
+  // n'a pas encore ouvert les jeux. Sans cette ligne, ils s'ouvrent avec le reste.
+  pronosOpenAt: '2026-12-11T00:01:00+01:00',
   semiFinalists: 12,                   // Qualifiées au premier tour (12 en 2026, 15 certaines années) : à fixer AVANT l'ouverture des pronostics
   venue: 'Futuroscope Arena (Vienne)',
   // Lieu de la soirée : chaque joueur indique s'il regarde l'élection sur place (« home ») ou ailleurs (« away »).

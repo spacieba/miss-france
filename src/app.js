@@ -230,13 +230,17 @@ const CLOSED_MESSAGE = 'Les jeux ouvrent à la fin du compte à rebours : rendez
 // seules ces routes lui répondent, tout le reste est refusé (et grisé à l'écran).
 const PREVIEW_ROUTES = new Set(['GET /api/me', 'POST /api/me/location', 'POST /api/push/subscribe', 'POST /api/push/unsubscribe', 'GET /api/candidates', 'GET /api/official-results', 'GET /api/leaderboard']);
 
+// Les pronostics peuvent s'ouvrir à heure fixe, avant le reste des jeux (edition.pronosOpenAt)
+const PRONOS_OPEN_AT = edition.pronosOpenAt ? Date.parse(edition.pronosOpenAt) : null;
+const pronosEarly = (req) => Boolean(PRONOS_OPEN_AT) && Date.now() >= PRONOS_OPEN_AT && `${req.baseUrl}${req.path}`.startsWith('/api/pronostics');
+
 // Authentification : utilisateur rechargé depuis la base à chaque requête
 const requireAuth = async (req, res, next) => {
   try {
     if (!req.session.userId) return res.status(401).json({ error: 'Non authentifié' });
     const [user] = await sql`select id, pseudo::text as pseudo, is_admin, location, team from users where id = ${req.session.userId}`;
     if (!user) return res.status(401).json({ error: 'Non authentifié' });
-    if (!user.is_admin && !PREVIEW_ROUTES.has(`${req.method} ${req.baseUrl}${req.path}`) && !await isAppOpen()) {
+    if (!user.is_admin && !PREVIEW_ROUTES.has(`${req.method} ${req.baseUrl}${req.path}`) && !pronosEarly(req) && !await isAppOpen()) {
       return res.status(403).json({ error: CLOSED_MESSAGE });
     }
     req.user = user;
@@ -398,6 +402,7 @@ app.get('/api/edition', wrap(async (req, res) => {
     pique: PIQUE ? { name: PIQUE.name || 'Ça pique', count: PEPPERS.length, maxPoints: PIQUE_MAX } : null,
     tortilla: TORTILLA ? { name: TORTILLA.name, points: TORTILLA_POINTS } : null,
     mini: MINI ? { points: MINI.points, cap: MINI.cap } : null,
+    pronosOpenAt: PRONOS_OPEN_AT,
     photoProno: PHOTO ? { picks: PHOTO.picks, closesAt: PHOTO_CLOSES, closed: photoClosed(), points: PHOTO_POINTS, maxPoints: PHOTO_MAX } : null,
     pushKey: VAPID ? VAPID.publicKey : null,
     year: YEAR,

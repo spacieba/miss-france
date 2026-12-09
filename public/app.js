@@ -181,7 +181,19 @@ function openCandidateGallery(name, options = {}) {
 // tout le reste est grisé.
 const PREVIEW_SECTIONS = ['une', 'candidates', 'rules'];
 const isPreview = () => Boolean(App.user) && !App.user.isAdmin && !App.edition.open;
-const isLocked = (section) => isPreview() && !PREVIEW_SECTIONS.includes(section);
+// Les pronostics peuvent s'ouvrir à heure fixe avant le reste (edition.pronosOpenAt)
+const pronosEarly = () => Boolean(App.edition.pronosOpenAt) && Date.now() >= App.edition.pronosOpenAt;
+const isLocked = (section) => isPreview() && !PREVIEW_SECTIONS.includes(section) && !(section === 'pronostics' && pronosEarly());
+// Quand une rubrique verrouillée ouvrira : les pronostics à leur heure, le reste à la fin du compte à rebours
+function opensText(section) {
+    if (section === 'pronostics' && App.edition.pronosOpenAt) {
+        const d = new Date(App.edition.pronosOpenAt);
+        const day = d.toLocaleDateString('fr-FR', { weekday: 'long', timeZone: 'Europe/Paris' });
+        const time = d.toLocaleTimeString('fr-FR', { hour: 'numeric', minute: '2-digit', timeZone: 'Europe/Paris' }).replace(':', ' h ');
+        return `Ouvre ${day} à ${time}`;
+    }
+    return 'Ouvre à la fin du compte à rebours';
+}
 function markLocked() {
     document.querySelectorAll('[data-go]').forEach(el => {
         const locked = isLocked(el.dataset.go);
@@ -195,7 +207,7 @@ function go(section, { push = true } = {}) {
     if (section === 'admin' && !App.user?.isAdmin) section = 'une';
     if (isAway() && ONSITE_SECTIONS.includes(section)) section = 'une';
     if (isLocked(section)) {
-        toast('Ça ouvre à la fin du compte à rebours. En attendant, découvre les candidates !');
+        toast(section === 'pronostics' && App.edition.pronosOpenAt ? `Les pronostics ${opensText(section).replace('Ouvre', 'ouvrent')}. En attendant, découvre les candidates !` : 'Ça ouvre à la fin du compte à rebours. En attendant, découvre les candidates !');
         if (App.started) return;
         section = 'une';
     }
@@ -280,12 +292,14 @@ function renderCountdown() {
 async function loadUne() {
     const preview = isPreview();
     renderPreview();
-    // Avant l'ouverture, les jeux ne répondent pas encore : rien à charger
-    const [pronos, cg, myPhoto] = preview ? [null, {}, {}] : await Promise.all([
-        api('/api/pronostics'),
-        api('/api/culture-g/progress'),
-        api('/api/costume/my-photo')
-    ]);
+    // Avant l'ouverture, les jeux ne répondent pas encore : rien à charger, sauf les pronostics s'ils sont déjà ouverts
+    const [pronos, cg, myPhoto] = preview
+        ? [isLocked('pronostics') ? null : await api('/api/pronostics'), {}, {}]
+        : await Promise.all([
+            api('/api/pronostics'),
+            api('/api/culture-g/progress'),
+            api('/api/costume/my-photo')
+        ]);
     App.pronos = pronos;
     await refreshScore().catch(() => {});
     const s = App.score || {};
@@ -333,7 +347,7 @@ async function loadUne() {
         return `
         <li><button type="button" class="toc-item" data-go="${it.go}">
             <span class="toc-num">${String(i + 1).padStart(2, '0')}</span>
-            <span class="toc-body"><span class="toc-title">${escapeHtml(it.title)}</span><span class="toc-sub">${escapeHtml(locked ? 'Ouvre à la fin du compte à rebours' : it.sub)}</span></span>
+            <span class="toc-body"><span class="toc-title">${escapeHtml(it.title)}</span><span class="toc-sub">${escapeHtml(locked ? opensText(it.go) : it.sub)}</span></span>
             <span class="toc-pts">${locked ? 'Bientôt' : it.pts === null || it.pts === undefined ? ARROW : `${it.pts} pts`}</span>
         </button></li>`;
     }).join('');
@@ -348,6 +362,9 @@ function renderPreview() {
     $('une-preview-hint').hidden = !preview;
     $('une-stats').hidden = preview;
     if (!preview) return;
+    $('une-preview-what').textContent = isLocked('pronostics')
+        ? (App.edition.pronosOpenAt ? `Les pronostics ${opensText('pronostics').replace('Ouvre', 'ouvrent')}. Les jeux s'ouvriront à la fin du compte à rebours.` : "Les pronostics et les jeux s'ouvriront à la fin du compte à rebours.")
+        : "Les pronostics sont ouverts : commence par tes coups de cœur sur photo. Les jeux s'ouvriront à la fin du compte à rebours.";
     const diff = electionDate() - Date.now();
     const over = diff <= 0;
     box.classList.toggle('live', over);
@@ -597,7 +614,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     renderFxToggle();
     if (isIOS() && !isStandalone()) $('open-install').hidden = false;
     setInterval(renderCountdown, 30000);
-    setInterval(() => { if (isPreview() && App.current === 'une') renderPreview(); }, 1000);
+    let pronosWereLocked = isLocked('pronostics');
+    setInterval(() => {
+        if (!isPreview()) return;
+        if (App.current === 'une') renderPreview();
+        // À l'heure d'ouverture des pronostics, la rubrique se déverrouille sans recharger la page
+        if (pronosWereLocked && !isLocked('pronostics')) {
+            pronosWereLocked = false;
+            markLocked();
+            if (App.current === 'une') loadUne().catch(() => {});
+        }
+    }, 1000);
     markLocked();
 
     refreshScore().catch(() => {});
