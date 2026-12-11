@@ -246,7 +246,9 @@ a:hover { color: var(--ink); }
     margin: 0 auto;
     height: var(--nav-h);
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    /* Autant de colonnes égales que de boutons : le menu reste centré quel que soit leur nombre */
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
 }
 .nav-btn {
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
@@ -1049,6 +1051,7 @@ a:hover { color: var(--ink); }
 
 /* ---------- Tortilla challenge (duels par tirage au sort) : mêmes blocs que Ça pique, en bleu ---------- */
 .blind-banner.tt-banner { background: var(--blue); }
+.blind-banner.photo-cta { background: var(--ink); text-align: left; }
 .k-result.big.pq-current.tt-current { background: var(--blue); }
 .tt-current .k-winner small { display: block; margin: 4px 0; font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.8; }
 .blind-pulse.pq-pulse.tt-pulse span { background: var(--blue); }
@@ -1132,3 +1135,6 @@ a:hover { color: var(--ink); }
 
 /* Joueur à distance : les jeux sur place (blind test, karaoké, Ça pique, tortilla) n'apparaissent nulle part */
 body.is-away [data-onsite], body.is-away [data-lb="blind"], body.is-away [data-lb="karaoke"], body.is-away [data-lb="pique"], body.is-away [data-lb="tortilla"] { display: none !important; }
+
+/* Récapitulatif des coups de cœur : bouton Modifier */
+#photo-edit { margin: 12px 0 16px; }

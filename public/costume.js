@@ -2,7 +2,8 @@
    Concours du meilleur costume : ma photo, la galerie, le vote
    ============================================================ */
 
-const Costume = { looks: [], myVote: null };
+const Costume = { looks: [], votes: [], max: 3 };
+const votedFor = (id) => Costume.votes.some(v => v.voted_for === id);
 
 // Réduit la photo dans le navigateur avant l'envoi (l'hébergement limite les envois à 4,5 Mo)
 async function shrinkImage(file) {
@@ -47,25 +48,27 @@ async function loadLooks() {
         api('/api/costume/results'),
         api('/api/costume/my-vote')
     ]);
-    Costume.myVote = myVote;
+    Costume.votes = myVote?.votes || [];
+    Costume.max = myVote?.max || 3;
+    const left = Costume.max - Costume.votes.length;
     const photos = new Map(players.map(p => [p.id, p.costume_photo]));
     Costume.looks = results.results.map(r => ({ id: r.id, pseudo: r.pseudo, votes: Number(r.votes), photo: photos.get(r.id) || null }))
         .sort((a, b) => (b.photo ? 1 : 0) - (a.photo ? 1 : 0) || b.votes - a.votes || a.pseudo.localeCompare(b.pseudo));
-    $('vote-hint').textContent = myVote
-        ? `Ton vote : ${myVote.voted_for_pseudo}. Tu peux le changer à tout moment.`
-        : "Touche un look pour l'agrandir et voter. Un seul vote, modifiable.";
+    $('vote-hint').textContent = Costume.votes.length
+        ? `Tes coups de cœur (${Costume.votes.length}/${Costume.max}) : ${Costume.votes.map(v => v.voted_for_pseudo).join(', ')}. ${left ? `Il t'en reste ${left}.` : 'Touche un look choisi pour le retirer.'}`
+        : `Touche un look pour l'agrandir et voter. Tu as ${Costume.max} coups de cœur, modifiables.`;
     if (!Costume.looks.length) {
         $('looks').innerHTML = '<p class="empty" style="grid-column: 1 / -1;">Aucun joueur pour le moment.</p>';
         return;
     }
     $('looks').innerHTML = Costume.looks.map(l => {
-        const voted = myVote && myVote.voted_for === l.id;
+        const voted = votedFor(l.id);
         const me = l.id === App.user.id;
         return `
             <button type="button" class="look ${voted ? 'voted' : ''}" data-id="${l.id}" aria-label="Look de ${escapeHtml(l.pseudo)}">
                 <span class="ph">
                     ${l.photo ? `<img src="${escapeHtml(l.photo)}" alt="" loading="lazy">` : `<span class="initial">${escapeHtml(l.pseudo.charAt(0).toUpperCase())}</span>`}
-                    ${voted ? '<span class="tag">Mon vote</span>' : me ? '<span class="tag" style="background: var(--ink);">Moi</span>' : ''}
+                    ${voted ? '<span class="tag">Coup de cœur</span>' : me ? '<span class="tag" style="background: var(--ink);">Moi</span>' : ''}
                 </span>
                 <span class="cap"><span class="serif">${escapeHtml(l.pseudo)}</span><small>${l.votes} vote${l.votes > 1 ? 's' : ''}</small></span>
             </button>`;
@@ -81,7 +84,8 @@ function openLook(id) {
     const look = Costume.looks.find(l => l.id === id);
     if (!look) return;
     const me = id === App.user.id;
-    const voted = Costume.myVote && Costume.myVote.voted_for === id;
+    const voted = votedFor(id);
+    const full = !voted && Costume.votes.length >= Costume.max;
     const { el, close } = openModal(`
         ${modalTop('Street style')}
         <div class="gallery-stage" style="display: flex; align-items: center; justify-content: center;">
@@ -91,14 +95,14 @@ function openLook(id) {
             <span class="serif">${escapeHtml(look.pseudo)}</span>
             <span class="gallery-counter">${look.votes}<small> vote${look.votes > 1 ? 's' : ''}</small></span>
         </div>
-        <button type="button" class="btn btn-blue btn-block btn-between" data-vote ${me || voted ? 'disabled' : ''}>
-            <span>${me ? "C'est toi !" : voted ? 'Tu as voté pour ce look ✓' : `Voter pour ${escapeHtml(look.pseudo)}`}</span>${ARROW}
+        <button type="button" class="btn btn-blue btn-block btn-between" data-vote ${me || full ? 'disabled' : ''}>
+            <span>${me ? "C'est toi !" : voted ? 'Retirer mon coup de cœur' : full ? `Tes ${Costume.max} coups de cœur sont donnés` : `Coup de cœur pour ${escapeHtml(look.pseudo)}`}</span>${ARROW}
         </button>
     `);
     el.querySelector('[data-vote]').addEventListener('click', async () => {
         try {
             const data = await api('/api/costume/vote', { method: 'POST', body: { votedForId: id } });
-            if (window.MFX) window.MFX.good();
+            if (window.MFX && data.voted) window.MFX.good();
             toast(data.message, 'success');
             close();
             await loadLooks();

@@ -19,6 +19,10 @@ const step = () => App.official.current_step || 0;
 // Coups de cœur sur photo : clos à heure fixe (30 minutes avant l'émission), ou dès que le premier tour est validé
 const photoCfg = () => App.edition.photoProno || null;
 const photoClosed = () => !photoCfg() || Date.now() >= photoCfg().closesAt || step() >= 1;
+// Pré-sélection en cours : seule l'étape « Photos » est accessible, le Top et le podium ouvrent à sa clôture
+const photoPhase = () => Boolean(photoCfg()) && !photoClosed();
+// Récapitulatif : les coups de cœur sont complets et enregistrés, on ne montre qu'eux (avec un bouton Modifier)
+const photoRecap = () => photoPhase() && !Prono.photoEdit && Prono.photo.length === photoCfg().picks;
 const lockedPanel = (panel) => ({ 'p-photo': photoClosed(), 'p-top15': step() >= 1, 'p-top5': step() >= 2, 'p-final': step() >= 3 }[panel]);
 const closingText = () => {
     const d = new Date(photoCfg().closesAt);
@@ -90,7 +94,11 @@ function renderPhoto() {
     if (!cfg) return;
     const closed = photoClosed();
     const judged = step() >= 1;
-    $('photo-grid').innerHTML = App.candidates.map(c => {
+    const recap = photoRecap();
+    // Pendant la pré-sélection, les autres étapes ne sont pas proposées
+    document.querySelectorAll('#pronostics .seg-btn').forEach(b => { if (b.id !== 'seg-photo') b.hidden = photoPhase(); });
+    $('photo-hint').hidden = recap;
+    $('photo-grid').innerHTML = recap ? Prono.photo.map((name, i) => candCard(name, { selected: true, order: i + 1, locked: true })).join('') : App.candidates.map(c => {
         const selected = Prono.photo.includes(c.name);
         let verdict = '', verdictClass = '';
         if (judged && selected) {
@@ -103,7 +111,10 @@ function renderPhoto() {
     const p = cfg.points;
     $('photo-hint').textContent = `Avant l'émission, sur photo uniquement : choisis tes ${cfg.picks} coups de cœur. Chacun rapporte ${p.semi} points s'il entre dans le Top ${SEMI()}, ${p.top5} de plus s'il atteint le Top 5, et ${p.miss} points bonus si Miss France est parmi eux.`;
     let banner;
-    if (judged) {
+    if (recap) {
+        banner = `<div class="banner success"><span>Tes <strong>${cfg.picks} coups de cœur</strong> sont enregistrés. Tu peux les modifier jusqu'à ${escapeHtml(closingText())}. Le Top ${SEMI()}, le Top 5 et le podium ouvriront ensuite.</span></div>
+            <button type="button" class="btn btn-ghost btn-block" id="photo-edit">Modifier mes coups de cœur</button>`;
+    } else if (judged) {
         const total = Prono.photo.reduce((n, name) => n + photoPoints(name), 0);
         banner = `<div class="banner success"><span>Tes coups de cœur sur photo t'ont rapporté <strong>${total}</strong> point${total > 1 ? 's' : ''} pour l'instant.</span></div>`;
     } else if (closed) {
@@ -206,7 +217,7 @@ function updateHeader() {
 
     const bar = $('prono-bar');
     const locked = lockedPanel(panel);
-    bar.hidden = App.current !== 'pronostics' || locked;
+    bar.hidden = App.current !== 'pronostics' || locked || (panel === 'p-photo' && photoRecap());
     $('bar-count').innerHTML = `${n}<small>/${max}</small>`;
     const st = Prono.status[panel];
     const label = st === 'saving' ? 'Enregistrement…'
@@ -225,6 +236,15 @@ async function savePanel(panel) {
     try {
         if (panel === 'p-photo') {
             await api('/api/pronostics/photo', { method: 'POST', body: { picks: Prono.photo } });
+            App.pronos = { ...(App.pronos || {}), photo_picks: [...Prono.photo] };
+            App.pronosLoaded = true;
+            // Sélection complète et enregistrée : on passe au récapitulatif
+            if (Prono.photo.length === photoCfg().picks) {
+                Prono.photoEdit = false;
+                Prono.status[panel] = 'saved';
+                renderPhoto();
+                if (App.current === 'pronostics') window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
         } else if (panel === 'p-top15') {
             await api('/api/pronostics/top15', { method: 'POST', body: { top15: Prono.top15, bonusTop15: Prono.bonus15 || null, pronoOr: Prono.or || null } });
         } else if (panel === 'p-top5') {
@@ -310,6 +330,7 @@ function bindGrid(gridId, listKey, max, panel) {
 }
 
 function showPanel(panel) {
+    if (photoPhase()) panel = 'p-photo';
     Prono.panel = panel;
     document.querySelectorAll('#pronostics .seg-btn').forEach(b => {
         const on = b.dataset.panel === panel;
@@ -334,6 +355,7 @@ async function loadPronostics() {
     const f = pronos?.classement_final || [];
     Prono.final = [0, 1, 2, 3, 4].map(i => f[i] || '');
     Prono.status = {};
+    Prono.photoEdit = false;
     renderPhoto();
     renderTop15();
     renderTop5();
@@ -353,6 +375,17 @@ App.loaders.pronostics = loadPronostics;
 
 document.addEventListener('app:ready', () => {
     if (photoCfg()) bindGrid('photo-grid', 'photo', photoCfg().picks, 'p-photo');
+    $('photo-banner').addEventListener('click', (e) => {
+        if (!e.target.closest('#photo-edit')) return;
+        Prono.photoEdit = true;
+        renderPhoto();
+        updateHeader();
+    });
+    // À l'heure de clôture, les autres étapes s'ouvrent sans recharger la page
+    let wasPhase = photoPhase();
+    setInterval(() => {
+        if (wasPhase && !photoPhase()) { wasPhase = false; if (App.current === 'pronostics') loadPronostics().catch(() => {}); }
+    }, 5000);
     bindGrid('top15-grid', 'top15', SEMI(), 'p-top15');
     bindGrid('top5-grid', 'top5', 5, 'p-top5');
     document.querySelectorAll('#pronostics .seg-btn').forEach(b => b.addEventListener('click', () => { showPanel(b.dataset.panel); window.scrollTo({ top: 0, behavior: 'smooth' }); }));

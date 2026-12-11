@@ -194,6 +194,25 @@ function opensText(section) {
     }
     return 'Ouvre à la fin du compte à rebours';
 }
+// Pré-sélection sur photo : ouverte tant que l'heure de clôture n'est pas passée et que le Top n'est pas validé
+const photoOpen = () => Boolean(App.edition.photoProno) && Date.now() < App.edition.photoProno.closesAt
+    && !(App.official?.current_step >= 1) && !isLocked('pronostics');
+// Rappel en haut de l'écran tant que le joueur n'a pas ses coups de cœur
+function updatePhotoCta() {
+    const el = $('photo-cta');
+    if (!el) return;
+    const cfg = App.edition.photoProno;
+    const n = App.pronos?.photo_picks?.length || 0;
+    const show = Boolean(App.user) && photoOpen() && App.pronosLoaded && n < cfg.picks && App.current === 'une';
+    el.hidden = !show;
+    if (!show) return;
+    const d = new Date(cfg.closesAt);
+    const day = d.toLocaleDateString('fr-FR', { weekday: 'long', timeZone: 'Europe/Paris' });
+    const time = d.toLocaleTimeString('fr-FR', { hour: 'numeric', minute: '2-digit', timeZone: 'Europe/Paris' }).replace(':', ' h ');
+    $('photo-cta-text').textContent = n
+        ? `Coups de cœur : ${n}/${cfg.picks}, à compléter avant ${day} ${time}`
+        : `Pré-sélection ouverte : ${cfg.picks} coups de cœur sur photo avant ${day} ${time}`;
+}
 function markLocked() {
     document.querySelectorAll('[data-go]').forEach(el => {
         const locked = isLocked(el.dataset.go);
@@ -227,6 +246,7 @@ function go(section, { push = true } = {}) {
     if (typeof updatePiqueBanner === 'function') updatePiqueBanner();
     if (typeof updateTortillaBanner === 'function') updateTortillaBanner();
     if (typeof updateMiniBanner === 'function') updateMiniBanner();
+    updatePhotoCta();
     if (section !== 'geo' && typeof geoLeave === 'function') geoLeave();
     const loader = App.loaders[section];
     if (!loader) return;
@@ -301,6 +321,8 @@ async function loadUne() {
             api('/api/costume/my-photo')
         ]);
     App.pronos = pronos;
+    App.pronosLoaded = Boolean(pronos) || !isLocked('pronostics');
+    updatePhotoCta();
     await refreshScore().catch(() => {});
     const s = App.score || {};
 
@@ -329,7 +351,7 @@ async function loadUne() {
     const miniPts = (kind) => (typeof Mini !== 'undefined' && Mini.data && Mini.data.stats ? Mini.data.stats[kind].points : null);
     const items = [
         { go: 'candidates', title: 'Les candidates', sub: `${App.candidates.length} portraits : photos et biographies`, pts: null },
-        { go: 'pronostics', title: 'Les pronostics', sub: step >= 1 ? 'Résultats en cours' : (top15Count ? `Top ${SEMI()} : ${top15Count}/${SEMI()}${pronos.prono_or ? ' · prono d\'or choisi' : ''}` : 'Pas encore commencé'), pts: s.pronostics_score },
+        { go: 'pronostics', title: 'Les pronostics', sub: step >= 1 ? 'Résultats en cours' : photoOpen() ? `Pré-sélection ouverte${pronos?.photo_picks?.length ? ` · ${pronos.photo_picks.length}/${App.edition.photoProno.picks} coups de cœur` : ''}` : (top15Count ? `Top ${SEMI()} : ${top15Count}/${SEMI()}${pronos.prono_or ? ' · prono d\'or choisi' : ''}` : 'Pas encore commencé'), pts: s.pronostics_score },
         { go: 'culture-g', title: 'La Culture G', sub: cg.totalAnswers ? `${cg.totalAnswers}/${cg.totalQuestions} réponses` : 'Le vrai test des candidates', pts: s.culture_g_score },
         ...(isAway() ? [] : [{ go: 'blind', title: 'Le blind test', sub: `En direct, à ${placeName()}`, pts: s.blind_points }]),
         ...(isAway() ? [] : [{ go: 'karaoke', title: 'Miss Karaoké', sub: `On chante, le public note · à ${placeName()}`, pts: s.karaoke_points }]),

@@ -847,10 +847,12 @@ app.post('/api/costume/toggle-public', requireAuth, wrap(async (req, res) => {
   res.json({ success: true, isPublic, message: isPublic ? 'Ta photo est maintenant visible dans la galerie !' : 'Ta photo a été retirée de la galerie' });
 }));
 
+// Chaque joueur a COSTUME_VOTES coups de cœur à répartir sur des looks différents (jamais le sien)
+const COSTUME_VOTES = 3;
 app.get('/api/costume/my-vote', requireAuth, wrap(async (req, res) => {
-  const [v] = await sql`select cv.voted_for, cv.voted_at, u.pseudo::text as voted_for_pseudo
-    from costume_votes cv join users u on cv.voted_for = u.id where cv.voter_id = ${req.user.id}`;
-  res.json(v || null);
+  const votes = await sql`select cv.voted_for, cv.voted_at, u.pseudo::text as voted_for_pseudo
+    from costume_votes cv join users u on cv.voted_for = u.id where cv.voter_id = ${req.user.id} order by cv.voted_at`;
+  res.json({ votes, max: COSTUME_VOTES });
 }));
 
 app.post('/api/costume/vote', requireAuth, wrap(async (req, res) => {
@@ -860,10 +862,19 @@ app.post('/api/costume/vote', requireAuth, wrap(async (req, res) => {
   const [target] = await sql`select id, pseudo::text as pseudo from users where id = ${votedForId}`;
   if (!target) return res.status(404).json({ error: 'Joueur non trouvé' });
 
-  await sql`insert into costume_votes (voter_id, voted_for) values (${req.user.id}, ${votedForId})
-    on conflict (voter_id) do update set voted_for = excluded.voted_for, voted_at = now()`;
+  // Retoucher un look déjà choisi retire le coup de cœur
+  const removed = await sql`delete from costume_votes where voter_id = ${req.user.id} and voted_for = ${votedForId} returning voter_id`;
+  if (!removed.length) {
+    const added = await sql`insert into costume_votes (voter_id, voted_for)
+      select ${req.user.id}, ${votedForId} where (select count(*) from costume_votes where voter_id = ${req.user.id}) < ${COSTUME_VOTES}
+      on conflict do nothing returning voter_id`;
+    if (!added.length) return res.status(400).json({ error: `Tu as déjà donné tes ${COSTUME_VOTES} coups de cœur : retires-en un d'abord.` });
+  }
   await recalculateCostumePoints();
-  res.json({ success: true, message: `Vote enregistré pour ${target.pseudo} !` });
+  const [{ c }] = await sql`select count(*) as c from costume_votes where voter_id = ${req.user.id}`;
+  const left = COSTUME_VOTES - Number(c);
+  res.json({ success: true, voted: !removed.length, left,
+    message: removed.length ? `Coup de cœur retiré pour ${target.pseudo}.` : `Coup de cœur pour ${target.pseudo} ! ${left ? `Il t'en reste ${left}.` : 'Tu les as tous donnés.'}` });
 }));
 
 app.get('/api/costume/results', requireAuth, wrap(async (req, res) => {
