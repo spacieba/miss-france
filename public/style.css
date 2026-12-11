@@ -1138,3 +1138,10 @@ body.is-away [data-onsite], body.is-away [data-lb="blind"], body.is-away [data-l
 
 /* Récapitulatif des coups de cœur : bouton Modifier */
 #photo-edit { margin: 12px 0 16px; }
+
+/* Blind test : chrono de la chanson, à la révélation */
+.blind-speed { margin: 14px 0; padding: 12px 14px; border: 1.5px solid var(--ink); }
+.blind-speed-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.blind-speed-list li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line, rgba(0,0,0,0.12)); font-size: 14px; }
+.blind-speed-list li.me { font-weight: 700; color: var(--blue); }
+.blind-hard { color: var(--error); margin-bottom: 6px; }

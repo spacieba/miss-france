@@ -903,14 +903,40 @@ const blindState = (official) => {
   return st;
 };
 const blindThemeId = (t) => t.themeId || 'theme';
-const blindIds = (t) => [...t.songs.map(x => x.id), blindThemeId(t)];
+// Bonus « phrase » : pour les chansons qui en ont une (song.phrase), une réponse libre en plus, rangée sous l'identifiant « <chanson>:p »
+const blindPhraseId = (song) => `${song.id}:p`;
+const blindIds = (t) => [...t.songs.map(x => x.id), ...t.songs.filter(x => x.phrase).map(blindPhraseId), blindThemeId(t)];
+// Rapidité : t.fastest = [2, 1] donne des points en plus aux plus rapides à avoir BIEN répondu (1er, 2e…), à la révélation.
+// Le chrono part à l'ouverture des réponses par l'admin (st.openedAt, heure de la base) et s'arrête à la DERNIÈRE réponse
+// envoyée (blind_answers.created_at) : changer d'avis coûte du temps.
+const blindFastRows = (song) => sql`
+  select a.user_id, u.pseudo::text as pseudo, a.created_at from blind_answers a join users u on u.id = a.user_id
+  where a.question_id = ${song.id} and a.is_correct and not u.is_admin order by a.created_at, a.user_id`;
+// Une chanson difficile peut valoir plus (song.points), sinon pointsPerSong
+const blindSongBase = (t, song) => song.points || t.pointsPerSong || 1;
+async function blindAwardFastest(t, song) {
+  const base = blindSongBase(t, song); const bonus = t.fastest || [];
+  const rows = await blindFastRows(song);
+  await sql`update blind_answers set points = ${base} where question_id = ${song.id} and is_correct`;
+  for (let i = 0; i < Math.min(bonus.length, rows.length); i++) {
+    await sql`update blind_answers set points = ${base + bonus[i]} where question_id = ${song.id} and user_id = ${rows[i].user_id}`;
+  }
+}
+// Le thème peut être annoncé d'entrée (theme.announce) : sans theme.question, pas de question finale
+const blindAsksTheme = (t) => Boolean(t.theme?.question);
+// La phrase est acceptée si elle contient le mot du thème (stems) et assez de mots marquants de la vraie phrase (keys, need)
+const blindPhraseOk = (song, text) => {
+  const s = normalizeText(text); const p = song.phrase;
+  if (!s || !p) return false;
+  return (p.stems || ['cheveu', 'poil']).some(k => s.includes(k)) && (p.keys || []).filter(k => s.includes(k)).length >= (p.need || 1);
+};
 const blindName = (i) => BLINDS[i].name || `Blind test n° ${i + 1}`;
 // Réponse libre au thème : soit un mot de chaque groupe de `match`, soit l'un des `keywords`
 const blindThemeOk = (t, text) => {
   const s = normalizeText(text);
   if (!s) return false;
-  if (t.theme.match) return t.theme.match.every(group => group.some(k => s.includes(k)));
-  return (t.theme.keywords || []).some(k => s.includes(k));
+  if (t.theme?.match) return t.theme.match.every(group => group.some(k => s.includes(k)));
+  return (t.theme?.keywords || []).some(k => s.includes(k));
 };
 
 const blindRows = () => sql`
@@ -946,6 +972,19 @@ async function recalculateBlindPoints() {
   });
 }
 
+// À la révélation : le temps et le rang de rapidité du joueur, et les plus rapides (avec leur bonus)
+async function blindSpeedView(t, song, st, userId) {
+  if (!t.fastest || !st.openedAt) return null;
+  const rows = await blindFastRows(song);
+  const secs = (r) => Math.max(0, Math.round((new Date(r.created_at).getTime() - st.openedAt) / 100) / 10);
+  const mine = rows.findIndex(r => r.user_id === userId);
+  return {
+    count: rows.length,
+    me: mine >= 0 ? { rank: mine + 1, time: secs(rows[mine]), bonus: t.fastest[mine] || 0 } : null,
+    top: rows.slice(0, Math.max(3, t.fastest.length)).map((r, i) => ({ pseudo: r.pseudo, time: secs(r), bonus: t.fastest[i] || 0, me: r.user_id === userId }))
+  };
+}
+
 app.get('/api/blind', requireAuth, wrap(async (req, res) => {
   if (!BLIND) return res.json({ enabled: false });
   if (!req.user.is_admin && req.user.location === 'away') return res.json({ enabled: true, away: true, phase: 'idle', index: -1, total: BLIND.songs.length });
@@ -956,18 +995,27 @@ app.get('/api/blind', requireAuth, wrap(async (req, res) => {
   const out = {
     enabled: true, phase: st.phase, index: st.index, total: T.songs.length,
     test: st.test, tests: BLINDS.length, name: blindName(st.test), more: BLINDS.some((_, i) => i !== st.test && !st.done.includes(i)),
-    themeBonus: T.themeBonus, awards: T.awards
+    themeBonus: blindAsksTheme(T) ? T.themeBonus : 0, awards: T.awards,
+    fastest: T.fastest || null, pointsPerSong: T.pointsPerSong || 1, hardPoints: Math.max(0, ...T.songs.map(x => x.points || 0)),
+    announce: T.theme?.announce || null, phraseBonus: T.songs.some(x => x.phrase) ? (T.phraseBonus || 1) : 0, phraseLabel: T.phraseLabel || null
   };
   const song = T.songs[st.index];
   if ((st.phase === 'open' || st.phase === 'revealed') && song) {
     const a = mine.find(m => m.question_id === song.id);
-    out.question = { id: song.id, number: st.index + 1, ask: song.ask, options: song.options };
+    const p = song.phrase ? mine.find(m => m.question_id === blindPhraseId(song)) : null;
+    out.question = { id: song.id, number: st.index + 1, ask: song.ask, options: song.options, points: blindSongBase(T, song), phraseId: song.phrase ? blindPhraseId(song) : null };
     out.myAnswer = a ? Number(a.answer) : null;
+    out.myPhrase = p ? p.answer : null;
     if (st.phase === 'revealed') {
-      out.reveal = { correct: song.correct, title: song.title, artist: song.artist, isCorrect: Boolean(a?.is_correct), last: st.index === T.songs.length - 1 };
+      out.reveal = { correct: song.correct, title: song.title, artist: song.artist, isCorrect: Boolean(a?.is_correct), points: a?.points || 0, last: st.index === T.songs.length - 1,
+        speed: await blindSpeedView(T, song, st, req.user.id),
+        final: blindAsksTheme(T), phraseOk: Boolean(p?.is_correct), link: song.phrase ? song.link : null };
     }
   }
-  if (st.phase === 'theme' || st.phase === 'done') {
+  if (st.phase === 'done' && !blindAsksTheme(T)) {
+    out.songs = T.songs.map(x => ({ title: x.title, artist: x.artist, link: x.link, ok: Boolean(mine.find(m => m.question_id === x.id)?.is_correct),
+      phrase: Boolean(x.phrase), phraseOk: Boolean(x.phrase && mine.find(m => m.question_id === blindPhraseId(x))?.is_correct) }));
+  } else if (st.phase === 'theme' || st.phase === 'done') {
     const g = mine.find(m => m.question_id === themeId);
     out.theme = { id: themeId, question: T.theme.question, myGuess: g ? g.answer : null };
     if (st.phase === 'done') {
@@ -978,8 +1026,8 @@ app.get('/api/blind', requireAuth, wrap(async (req, res) => {
     }
   }
   // Le score ne compte que les chansons déjà révélées (la réponse en cours reste secrète)
-  const hidden = st.phase === 'open' && song ? song.id : st.phase === 'theme' ? themeId : null;
-  out.myPoints = mine.filter(m => m.question_id !== hidden).reduce((n, m) => n + m.points, 0);
+  const hidden = st.phase === 'open' && song ? [song.id, blindPhraseId(song)] : st.phase === 'theme' ? [themeId] : [];
+  out.myPoints = mine.filter(m => !hidden.includes(m.question_id)).reduce((n, m) => n + m.points, 0);
   if (st.phase === 'revealed' || st.phase === 'done') {
     const rows = await blindRows();
     const awards = st.phase === 'done' ? blindAwards(rows, T) : new Map();
@@ -1001,8 +1049,13 @@ app.post('/api/blind/answer', requireAuth, wrap(async (req, res) => {
     if (!Number.isInteger(idx) || idx < 0 || idx >= song.options.length) return res.status(400).json({ error: 'Réponse invalide' });
     stored = String(idx);
     isCorrect = idx === song.correct;
-    points = isCorrect ? (T.pointsPerSong || 1) : 0;
-  } else if (st.phase === 'theme' && questionId === blindThemeId(T)) {
+    points = isCorrect ? blindSongBase(T, song) : 0;
+  } else if (st.phase === 'open' && T.songs[st.index]?.phrase && questionId === blindPhraseId(T.songs[st.index])) {
+    if (typeof answer !== 'string' || !answer.trim()) return res.status(400).json({ error: 'Écris la phrase' });
+    stored = answer.trim().slice(0, 160);
+    isCorrect = blindPhraseOk(T.songs[st.index], stored);
+    points = isCorrect ? (T.phraseBonus || 1) : 0;
+  } else if (st.phase === 'theme' && blindAsksTheme(T) && questionId === blindThemeId(T)) {
     if (typeof answer !== 'string' || !answer.trim()) return res.status(400).json({ error: 'Écris ta réponse' });
     stored = answer.trim().slice(0, 80);
     isCorrect = blindThemeOk(T, stored);
@@ -2125,13 +2178,13 @@ const adminBlindView = async () => {
   const qid = st.phase === 'theme' ? blindThemeId(T) : song?.id;
   const [{ n }] = qid ? await sql`select count(*) as n from blind_answers a join users u on u.id = a.user_id where a.question_id = ${qid} and not u.is_admin` : [{ n: 0 }];
   const [{ players }] = await sql`select count(*) as players from users where not is_admin and location is distinct from 'away'`;
-  const brief = (x) => (x ? { title: x.title, artist: x.artist, ask: x.ask, cue: x.cue } : null);
+  const brief = (x) => (x ? { title: x.title, artist: x.artist, ask: x.ask, cue: x.cue, points: blindSongBase(T, x), phrase: x.phrase ? x.link : null } : null);
   return {
     enabled: true, phase: st.phase, index: st.index, total: T.songs.length,
     test: st.test, name: blindName(st.test),
     tests: BLINDS.map((t, i) => ({ name: blindName(i), songs: t.songs.length, done: st.done.includes(i) })),
     current: brief(song), next: brief(next), answered: n, players,
-    theme: { question: T.theme.question, answer: T.theme.answer }
+    theme: blindAsksTheme(T) ? { question: T.theme.question, answer: T.theme.answer } : null, announce: T.theme?.announce || null
   };
 };
 
@@ -2146,9 +2199,12 @@ admin.post('/blind', wrap(async (req, res) => {
   const keep = { test: st.test, done: st.done };
   let next = null;
   if (action === 'next' && (st.phase === 'idle' || st.phase === 'revealed')) {
-    next = last && st.phase === 'revealed' ? { ...keep, phase: 'theme', index: st.index } : { ...keep, phase: 'open', index: st.index + 1 };
+    // Après la dernière chanson : la question du thème s'il y en a une, sinon directement le podium
+    next = !(last && st.phase === 'revealed') ? { ...keep, phase: 'open', index: st.index + 1, openedAt: Date.now() }
+      : blindAsksTheme(T) ? { ...keep, phase: 'theme', index: st.index }
+      : { ...keep, phase: 'done', index: st.index, done: [...new Set([...st.done, st.test])] };
   } else if (action === 'reveal' && st.phase === 'open') {
-    next = { ...keep, phase: 'revealed', index: st.index };
+    next = { ...keep, phase: 'revealed', index: st.index, openedAt: st.openedAt };
   } else if (action === 'reveal' && st.phase === 'theme') {
     next = { ...keep, phase: 'done', index: st.index, done: [...new Set([...st.done, st.test])] };
   } else if (action === 'reset') {
@@ -2164,6 +2220,9 @@ admin.post('/blind', wrap(async (req, res) => {
   }
   if (!next) return res.status(409).json({ error: "Action impossible à cette étape (l'écran n'était peut-être plus à jour)." });
   if (action === 'reset') await sql`delete from blind_answers where question_id in ${sql(blindIds(T))}`;
+  // Le chrono part à l'heure de la base, la même horloge que celle qui date les réponses
+  if (next.phase === 'open') { const [{ t }] = await sql`select (extract(epoch from now()) * 1000)::float8 as t`; next.openedAt = Math.round(Number(t)); }
+  if (next.phase === 'revealed' && T.fastest) await blindAwardFastest(T, T.songs[st.index]);
   await sql`update official_results set blind = ${sql.json(next)} where id = 1`;
   if (next.phase === 'done' || action === 'reset') await recalculateBlindPoints();
   res.json(await adminBlindView());

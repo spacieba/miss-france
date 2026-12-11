@@ -304,7 +304,7 @@ async function renderAdminBlind(data) {
     const d = data || await api('/api/admin/blind');
     Admin.blind = d;
     if (!d.enabled) { boxes.forEach(b => { b.innerHTML = ''; }); return; }
-    const song = (x) => (x ? `<p class="blind-admin-song"><span class="serif">${escapeHtml(x.title)}</span><span>${escapeHtml(x.artist)} · ${BLIND_ASK_ADMIN[x.ask] || ''}</span><span class="small muted">Passage : ${escapeHtml(x.cue || '')}</span></p>` : '');
+    const song = (x) => (x ? `<p class="blind-admin-song"><span class="serif">${escapeHtml(x.title)}</span><span>${escapeHtml(x.artist)} · ${BLIND_ASK_ADMIN[x.ask] || ''}${x.points > 1 ? ` · ${x.points} points` : ''}</span><span class="small muted">Passage : ${escapeHtml(x.cue || '')}</span>${x.phrase ? `<span class="small muted">Bonus phrase : ${escapeHtml(x.phrase)}</span>` : ''}</p>` : '');
     const count = `<p class="kicker admin-blind-count">${d.answered} réponse${d.answered > 1 ? 's' : ''} sur ${d.players} joueur${d.players > 1 ? 's' : ''}</p>`;
     const btn = (action, label, cls = 'btn-blue') => `<button type="button" class="btn ${cls} btn-block btn-between" data-blind-act="${action}"><span>${label}</span>${ARROW}</button>`;
     // Plusieurs blind tests : on choisit lequel jouer entre deux manches
@@ -314,7 +314,7 @@ async function renderAdminBlind(data) {
     let status, body;
     if (d.phase === 'idle') {
         status = statusTag(many ? `${d.name} · pas commencé` : 'Pas commencé', 'wait');
-        body = `<p class="hint">Lance la première chanson sur ton enceinte, puis ouvre les réponses : les propositions s'affichent sur tous les téléphones.</p>
+        body = `${d.announce ? `<p class="hint"><strong>Thème à annoncer avant de commencer :</strong> ${escapeHtml(d.announce)}</p>` : ''}<p class="hint">Lance la première chanson sur ton enceinte, puis ouvre les réponses : les propositions s'affichent sur tous les téléphones.</p>
             <p class="kicker">À lancer en premier</p>${song(d.next)}${btn('next', 'Ouvrir les réponses · chanson 1')}`;
     } else if (d.phase === 'open') {
         status = statusTag(`${many ? `${d.name} · ` : ''}Chanson ${d.index + 1}/${d.total} · réponses ouvertes`, 'wait');
@@ -323,7 +323,8 @@ async function renderAdminBlind(data) {
         status = statusTag(`${many ? `${d.name} · ` : ''}Chanson ${d.index + 1}/${d.total} · révélée`, 'ok');
         body = d.next
             ? `<p class="hint">Lance la chanson suivante sur ton enceinte, puis ouvre les réponses.</p><p class="kicker">À lancer maintenant</p>${song(d.next)}${btn('next', `Ouvrir les réponses · chanson ${d.index + 2}`)}`
-            : `<p class="hint">Toutes les chansons sont passées. Dernière étape : chacun tente de deviner le thème caché (réponse attendue : « ${escapeHtml(d.theme.answer)} »).</p>${btn('next', 'Poser la question du thème')}`;
+            : d.theme ? `<p class="hint">Toutes les chansons sont passées. Dernière étape : chacun tente de deviner le thème caché (réponse attendue : « ${escapeHtml(d.theme.answer)} »).</p>${btn('next', 'Poser la question du thème')}`
+            : `<p class="hint">Toutes les chansons sont passées.</p>${btn('next', 'Afficher le podium')}`;
     } else if (d.phase === 'theme') {
         status = statusTag('Question finale : le thème', 'wait');
         body = `<p class="hint">« ${escapeHtml(d.theme.question)} » Réponse attendue : « ${escapeHtml(d.theme.answer)} ».</p>${count}${btn('reveal', 'Révéler le thème et le podium')}`;

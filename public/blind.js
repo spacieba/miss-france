@@ -49,10 +49,14 @@ function renderBlind() {
             <div class="blind-wait">
                 <div class="blind-pulse" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
                 <h2 class="subhead">${d.tests > 1 ? escapeHtml(d.name) : 'Le blind test'} n'a pas <em>commencé</em></h2>
+                ${d.announce ? `<div class="banner blue"><span><strong>Le thème :</strong> ${escapeHtml(d.announce)}</span></div>` : ''}
                 <p class="hint">Garde cet écran ouvert : dès que la première chanson démarre, les propositions s'affichent ici toutes seules.</p>
                 <ul class="rules">
-                    <li><span>Par bonne réponse</span><strong>1 pt</strong></li>
-                    <li><span>Deviner le thème caché, à la fin</span><strong>+${d.themeBonus} pts</strong></li>
+                    <li><span>Par bonne réponse</span><strong>${d.pointsPerSong || 1} pt</strong></li>
+                    ${d.hardPoints > (d.pointsPerSong || 1) ? `<li><span>Les chansons difficiles (signalées)</span><strong>${d.hardPoints} pts</strong></li>` : ''}
+                    ${(d.fastest || []).map((b, i) => `<li><span>${i === 0 ? 'La bonne réponse la plus rapide' : `La ${i + 1}e plus rapide`}</span><strong>+${b} pt${b > 1 ? 's' : ''}</strong></li>`).join('')}
+                    ${d.themeBonus ? `<li><span>Deviner le thème caché, à la fin</span><strong>+${d.themeBonus} pts</strong></li>` : ''}
+                    ${d.phraseBonus ? `<li><span>Retrouver la phrase de la chanson (quand elle est demandée)</span><strong>+${d.phraseBonus} pt</strong></li>` : ''}
                     <li><span>Les 3 premiers, au classement général</span><strong>${(d.awards || []).join(' · ')}</strong></li>
                 </ul>
             </div>`;
@@ -72,24 +76,38 @@ function renderBlind() {
                 <span class="letter">${LETTERS[i]}</span><span>${escapeHtml(opt)}</span></button>`;
         }).join('');
         let footer;
+        // Bonus : la phrase de la chanson, en réponse libre
+        const phrase = q.phraseId && !revealed ? `
+            <form id="blind-phrase-form" class="blind-theme-form">
+                <p class="kicker">Bonus · +${d.phraseBonus} pt</p>
+                <p class="hint">${escapeHtml(d.phraseLabel || 'Retrouve la phrase de la chanson qui colle au thème.')}</p>
+                <input type="text" class="input" id="blind-phrase-input" maxlength="160" placeholder="La phrase, à peu près" autocomplete="off" value="${escapeHtml(d.myPhrase || '')}">
+                <button type="submit" class="btn btn-ghost btn-block">${d.myPhrase ? 'Modifier ma phrase' : 'Envoyer ma phrase'}</button>
+                ${d.myPhrase ? '<p class="hint blind-status ok">Phrase enregistrée. Verdict à la révélation.</p>' : ''}
+            </form>` : '';
         if (!revealed) {
             footer = d.myAnswer === null
-                ? '<p class="hint blind-status">Écoute… et touche ta réponse.</p>'
-                : '<p class="hint blind-status ok">Réponse enregistrée. Tu peux encore changer d\'avis jusqu\'à la révélation.</p>';
+                ? `<p class="hint blind-status">Écoute… et touche ta réponse.${d.fastest ? ' Les plus rapides gagnent des points en plus.' : ''}</p>`
+                : `<p class="hint blind-status ok">Réponse enregistrée. Tu peux encore changer d'avis jusqu'à la révélation${d.fastest ? ' (mais c\'est l\'heure de ta dernière réponse qui compte)' : ''}.</p>`;
         } else {
-            const verdict = d.myAnswer === null ? ['Pas de réponse', 'miss'] : d.reveal.isCorrect ? ['Bien joué, +1 point', 'good'] : ['Raté', 'bad'];
+            const verdict = d.myAnswer === null ? ['Pas de réponse', 'miss'] : d.reveal.isCorrect ? [`Bien joué, +${d.reveal.points || 1} point${d.reveal.points > 1 ? 's' : ''}`, 'good'] : ['Raté', 'bad'];
             footer = `
                 <div class="blind-reveal ${verdict[1]}">
                     <p class="blind-verdict">${verdict[0]}</p>
                     <p class="blind-song"><span class="serif">${escapeHtml(d.reveal.title)}</span><span>${escapeHtml(d.reveal.artist)}</span></p>
+                    ${q.phraseId ? `<p class="blind-verdict">${d.reveal.phraseOk ? `Phrase trouvée, +${d.phraseBonus} point` : d.myPhrase ? 'Phrase : pas tout à fait' : 'Phrase : pas de réponse'}</p>
+                    <p class="hint">${escapeHtml(d.reveal.link || '')}</p>` : ''}
                 </div>
+                ${blindSpeedHtml(d.reveal.speed)}
                 ${blindRankingHtml(d.ranking)}
-                <p class="hint blind-status">${d.reveal.last ? 'C\'était la dernière chanson : la question finale arrive.' : 'La chanson suivante arrive…'}</p>`;
+                <p class="hint blind-status">${d.reveal.last ? (d.reveal.final ? 'C\'était la dernière chanson : la question finale arrive.' : 'C\'était la dernière chanson : le podium arrive.') : 'La chanson suivante arrive…'}</p>`;
         }
         box.innerHTML = `
+            ${q.points > (d.pointsPerSong || 1) ? `<p class="kicker blind-hard">Chanson difficile · ${q.points} points</p>` : ''}
             <h2 class="q-text blind-q">${BLIND_ASK[q.ask] || BLIND_ASK.title}</h2>
             <div class="answers" id="blind-answers">${answers}</div>
-            ${footer}`;
+            ${footer}
+            ${phrase}`;
         return;
     }
 
@@ -107,28 +125,41 @@ function renderBlind() {
     }
 
     // Terminé : le thème, le podium, puis la liste des chansons avec le lien caché
-    const t = d.theme;
+    const t = d.theme || { myGuess: null };
     const verdict = t.myGuess === null ? ['Tu n\'as pas répondu', 'miss'] : t.isCorrect ? [`Bien vu, +${d.themeBonus} points`, 'good'] : ['Pas tout à fait', 'bad'];
     box.innerHTML = `
-        <div class="blind-reveal ${verdict[1]}">
+        ${!d.theme ? (d.announce ? `<div class="banner blue"><span><strong>Le thème :</strong> ${escapeHtml(d.announce)}</span></div>` : '') : `<div class="blind-reveal ${verdict[1]}">
             <p class="kicker">Le thème caché était…</p>
             <p class="blind-theme-answer serif">${escapeHtml(t.answer)}</p>
             <p class="blind-verdict">${verdict[0]}${t.myGuess ? ` <small>(ta réponse : « ${escapeHtml(t.myGuess)} »)</small>` : ''}</p>
             <p class="hint">${escapeHtml(t.explanation || '')}</p>
-        </div>
+        </div>`}
         ${blindRankingHtml(d.ranking, { limit: 10, final: true })}
         <h2 class="subhead">Les <em>chansons</em></h2>
         <ol class="blind-songs">${(d.songs || []).map((s, i) => `
             <li class="${s.ok ? 'ok' : ''}">
                 <span class="dress-num">${String(i + 1).padStart(2, '0')}</span>
-                <span class="dress-body"><span class="dress-title">${escapeHtml(s.title)}</span><span class="small muted">${escapeHtml(s.artist)}${s.ok ? ' · trouvée' : ''}</span><span class="dress-text">${escapeHtml(s.link || '')}</span></span>
+                <span class="dress-body"><span class="dress-title">${escapeHtml(s.title)}</span><span class="small muted">${escapeHtml(s.artist)}${s.ok ? ' · trouvée' : ''}${s.phraseOk ? ' · phrase trouvée' : ''}</span><span class="dress-text">${escapeHtml(s.link || '')}</span></span>
             </li>`).join('')}</ol>`;
+}
+
+// Chrono de la chanson : mon temps et mon rang, puis les plus rapides
+const blindSecs = (t) => `${String(t.toFixed(1)).replace('.', ',')} s`;
+const blindNth = (n) => (n === 1 ? '1er' : `${n}e`);
+function blindSpeedHtml(sp) {
+    if (!sp || !sp.count) return '';
+    const mine = sp.me
+        ? `<p class="blind-verdict">Ton temps : ${blindSecs(sp.me.time)} · ${blindNth(sp.me.rank)} plus rapide sur ${sp.count}${sp.me.bonus ? ` · +${sp.me.bonus} pt${sp.me.bonus > 1 ? 's' : ''} de rapidité` : ''}</p>` : '';
+    return `<div class="blind-speed">
+        <p class="kicker">Les plus rapides</p>${mine}
+        <ol class="blind-speed-list">${sp.top.map((r, i) => `<li class="${r.me ? 'me' : ''}"><span>${blindNth(i + 1)} · ${escapeHtml(r.pseudo)}</span><span>${blindSecs(r.time)}${r.bonus ? ` · +${r.bonus}` : ''}</span></li>`).join('')}</ol>
+    </div>`;
 }
 
 async function refreshBlind({ force = false } = {}) {
     const d = await api('/api/blind');
     // On ne redessine que si quelque chose a changé (sinon on effacerait une saisie en cours)
-    const key = JSON.stringify([d.test, d.phase, d.index, d.myAnswer, d.theme?.myGuess, d.ranking?.length, d.myPoints]);
+    const key = JSON.stringify([d.test, d.phase, d.index, d.myAnswer, d.myPhrase, d.theme?.myGuess, d.ranking?.length, d.myPoints]);
     const phaseKey = `${d.test}:${d.phase}:${d.index}`;
     const phaseChanged = phaseKey !== Blind.lastPhaseKey;
     Blind.data = d;
@@ -139,7 +170,7 @@ async function refreshBlind({ force = false } = {}) {
     if (phaseChanged && Blind.lastPhaseKey) {
         if (d.phase === 'open' || d.phase === 'theme') { MFX.ding(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
         if (d.phase === 'revealed') { if (d.reveal.isCorrect) MFX.good(); else MFX.bad(); refreshScore().catch(() => {}); }
-        if (d.phase === 'done') { MFX.fanfare(); if (d.theme.isCorrect) confetti(70); refreshScore().catch(() => {}); }
+        if (d.phase === 'done') { MFX.fanfare(); if (d.theme?.isCorrect) confetti(70); refreshScore().catch(() => {}); }
     }
     Blind.lastPhaseKey = phaseKey;
     updateBlindBanner(d);
@@ -182,6 +213,19 @@ document.addEventListener('app:ready', () => {
         Blind.sending = false;
         refreshBlind({ force: true }).catch(() => {});
     });
+    // Bonus : la phrase de la chanson
+    $('blind-body').addEventListener('submit', async (e) => {
+        if (e.target.id !== 'blind-phrase-form') return;
+        e.preventDefault();
+        const answer = $('blind-phrase-input').value.trim();
+        if (!answer) return toast('Écris la phrase.', 'error');
+        try {
+            await api('/api/blind/answer', { method: 'POST', body: { questionId: Blind.data.question.phraseId, answer } });
+            toast('Phrase enregistrée', 'success');
+        } catch (err) { toast(err.message, 'error'); }
+        document.activeElement?.blur();
+        refreshBlind({ force: true }).catch(() => {});
+    });
     // Réponse au thème
     $('blind-body').addEventListener('submit', async (e) => {
         if (e.target.id !== 'blind-theme-form') return;
@@ -200,7 +244,7 @@ document.addEventListener('app:ready', () => {
     setInterval(() => {
         if (document.visibilityState !== 'visible' || App.current === 'admin' || isAway() || isPreview()) return;
         tick++;
-        const typing = document.activeElement && document.activeElement.id === 'blind-theme-input';
+        const typing = document.activeElement && ['blind-theme-input', 'blind-phrase-input'].includes(document.activeElement.id);
         if (App.current === 'blind') { if (!typing) refreshBlind().catch(() => {}); }
         else if (tick % 4 === 0) api('/api/blind').then(d => { Blind.data = d; Blind.lastPhaseKey = `${d.test}:${d.phase}:${d.index}`; updateBlindBanner(d); }).catch(() => {});
     }, 2500);
