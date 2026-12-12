@@ -223,7 +223,7 @@ function markLocked() {
 
 function go(section, { push = true } = {}) {
     if (!$(section)) section = 'une';
-    if (section === 'admin' && !App.user?.isAdmin) section = 'une';
+    if ((section === 'admin' || section === 'stats') && !App.user?.isAdmin) section = 'une';
     if (offLimits(section)) section = 'une';
     if (isLocked(section)) {
         toast(section === 'pronostics' && App.edition.pronosOpenAt ? `Les pronostics ${opensText(section).replace('Ouvre', 'ouvrent')}. En attendant, découvre les candidates !` : 'Ça ouvre à la fin du compte à rebours. En attendant, découvre les candidates !');
@@ -231,6 +231,7 @@ function go(section, { push = true } = {}) {
         section = 'une';
     }
     App.current = section;
+    document.body.classList.toggle('off-une', section !== 'une');
     document.querySelectorAll('.section').forEach(s => s.classList.toggle('active', s.id === section));
     document.querySelectorAll('.nav-btn').forEach(b => {
         const on = b.dataset.go === section;
@@ -632,6 +633,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         App.score = me.score;
         App.partyCode = me.partyCode;
         $('admin-btn').hidden = !App.user.isAdmin;
+        $('stats-btn').hidden = !App.user.isAdmin;
         syncAway();
         syncCostume();
         [App.candidates] = await Promise.all([api('/api/candidates'), refreshOfficial()]);

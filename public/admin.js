@@ -433,7 +433,7 @@ document.addEventListener('app:ready', () => {
    Statistiques avancées : qui a voté quoi, voix par candidate à chaque étape, en direct
    ============================================================ */
 
-const AdvStats = { data: null, community: 'all', open: new Set(['or']), timer: null, loading: false };
+const AdvStats = { data: null, community: 'all', open: new Set(['keys', 'or']), timer: null, loading: false };
 
 function advTally(lists, officialList) {
     // lists : [{ pseudo, picks: [noms] }] -> [{ name, votes, voters, ok }]
@@ -512,6 +512,76 @@ function renderAdvStats() {
         </details>`;
     }).join('');
 
+    // ----- En un coup d'œil
+    const pct = (a, b) => (b ? `${Math.round((a / b) * 100)} %` : '–');
+    const orTally = advTally(lists('prono_or'), winner);
+    const semiTally = advTally(lists('top15'), top15Off);
+    const cited = new Set(semiTally.map(r => r.name));
+    const ignored = App.candidates.map(c => c.name).filter(n => !cited.has(n));
+    const gamers = players.filter(p => !p.isAdmin);
+    const key = (l, v, s = '') => `<div class="adv-key"><span class="l">${l}</span><span class="v">${v}</span><span class="s">${s}</span></div>`;
+    const unanimous = semiTally.filter(r => of('top15').length > 1 && r.votes === of('top15').length);
+    // Prono d'Or encore en course après chaque étape validée
+    const alive = top5Off ? of('prono_or').filter(p => top5Off.includes(p.prono_or)) : top15Off ? of('prono_or').filter(p => top15Off.includes(p.prono_or)) : null;
+    const keys = `<div class="adv-keys">
+        ${key('Favorite du comité', orTally[0] ? region(orTally[0].name) : '–', orTally[0] ? `${orTally[0].votes} Prono d'Or sur ${of('prono_or').length}` : 'aucun Prono d\'Or')}
+        ${key(`La plus citée au Top ${d.semi}`, semiTally[0] ? region(semiTally[0].name) : '–', semiTally[0] ? `${semiTally[0].votes} joueurs sur ${of('top15').length}` : '')}
+        ${key('Miss différentes au Prono d\'Or', orTally.length, orTally.length ? orTally.slice(0, 4).map(r => region(r.name)).join(', ') + (orTally.length > 4 ? '…' : '') : '')}
+        ${key(`Oubliées du Top ${d.semi}`, of('top15').length ? ignored.length : '–', of('top15').length ? (ignored.length ? ignored.map(region).join(', ') : 'toutes ont au moins une voix') : '')}
+        ${key('Citées par tout le monde', of('top15').length > 1 ? unanimous.length : '–', unanimous.map(r => region(r.name)).join(', '))}
+        ${alive ? key('Prono d\'Or encore en course', `${alive.length} / ${of('prono_or').length}`, alive.map(p => escapeHtml(p.pseudo)).join(', ') || 'plus personne') : key('Prono d\'Or encore en course', '–', `après le Top ${d.semi}`)}
+    </div>`;
+
+    // ----- Qui n'a pas encore joué
+    const missing = (label, field) => { const m = gamers.filter(p => !(Array.isArray(p[field]) ? p[field].length : p[field])); return `<p class="adv-line"><span class="small muted">${label} · ${gamers.length - m.length}/${gamers.length}</span> ${m.length ? 'Il manque : ' + m.map(p => escapeHtml(p.pseudo)).join(', ') : 'tout le monde a joué ✓'}</p>`; };
+    const costumeDone = new Set(d.costumeVotes.map(v => v.voter));
+    const costumeMissing = gamers.filter(p => !costumeDone.has(p.pseudo));
+    const todo = (d.photo ? missing('Coups de cœur photo', 'photo_picks') : '') + missing(`Top ${d.semi}`, 'top15') + missing('Prono d\'Or', 'prono_or') + missing('Top 5', 'top5') + missing('Classement final', 'classement_final')
+        + `<p class="adv-line"><span class="small muted">Vote costume · ${gamers.length - costumeMissing.length}/${gamers.length}</span> ${costumeMissing.length ? 'Il manque : ' + costumeMissing.map(p => escapeHtml(p.pseudo)).join(', ') : 'tout le monde a voté ✓'}</p>`;
+
+    // ----- Les meilleurs pronostiqueurs, étape par étape (une fois l'étape validée)
+    const hits = gamers.map(p => ({
+        pseudo: p.pseudo, score: p.score,
+        photo: top15Off && p.photo_picks.length ? p.photo_picks.filter(n => top15Off.includes(n)).length : null,
+        semi: top15Off && p.top15.length ? p.top15.filter(n => top15Off.includes(n)).length : null,
+        five: top5Off && p.top5.length ? p.top5.filter(n => top5Off.includes(n)).length : null,
+        exact: d.step >= 3 && p.classement_final.length ? p.classement_final.filter((n, i) => o.classement_final[i] === n).length : null,
+        or: winner && p.prono_or ? p.prono_or === winner[0] : null
+    })).sort((a, b) => b.score - a.score || a.pseudo.localeCompare(b.pseudo));
+    const cell = (v, max) => (v === null ? '–' : `${v}/${max}`);
+    const best = d.step >= 1 ? `<table class="adv-table"><thead><tr><th>Joueur</th>${d.photo ? '<th>Photo</th>' : ''}<th>Top ${d.semi}</th><th>Top 5</th><th>Places</th><th>Or</th><th>Pts</th></tr></thead><tbody>
+        ${hits.map(h => `<tr><td>${escapeHtml(h.pseudo)}</td>${d.photo ? `<td>${cell(h.photo, 5)}</td>` : ''}<td>${cell(h.semi, d.semi)}</td><td>${cell(h.five, 5)}</td><td>${cell(h.exact, 5)}</td><td>${h.or === null ? '–' : h.or ? '✓' : '✗'}</td><td><strong>${h.score}</strong></td></tr>`).join('')}
+        </tbody></table><p class="hint">Bonnes candidates trouvées à chaque étape validée. « Places » : places exactes du classement final.</p>`
+        : `<p class="empty">Ce tableau se remplit dès que tu publies le Top ${d.semi}.</p>`;
+
+    // ----- Qui pense comme qui (Top 12 en commun)
+    const withSemi = of('top15');
+    const pairs = [];
+    for (let i = 0; i < withSemi.length; i++) for (let j = i + 1; j < withSemi.length; j++) {
+        pairs.push({ a: withSemi[i].pseudo, b: withSemi[j].pseudo, n: withSemi[i].top15.filter(x => withSemi[j].top15.includes(x)).length });
+    }
+    pairs.sort((x, y) => y.n - x.n);
+    const avg = withSemi.map(p => { const mine = pairs.filter(q => q.a === p.pseudo || q.b === p.pseudo); return { pseudo: p.pseudo, avg: mine.length ? mine.reduce((t, q) => t + q.n, 0) / mine.length : 0 }; }).sort((x, y) => x.avg - y.avg);
+    const pairLine = (q) => `<li class="adv-row"><div class="adv-head"><span class="serif">${escapeHtml(q.a)} &amp; ${escapeHtml(q.b)}</span><strong>${q.n} en commun</strong></div></li>`;
+    const alike = pairs.length ? `<h4 class="adv-sub">Les plus proches</h4><ol class="adv-list">${pairs.slice(0, 5).map(pairLine).join('')}</ol>
+        <h4 class="adv-sub">Les plus opposés</h4><ol class="adv-list">${pairs.slice(-3).reverse().map(pairLine).join('')}</ol>
+        <h4 class="adv-sub">Du plus original au plus consensuel</h4><ol class="adv-list">${avg.map(a => `<li class="adv-row"><div class="adv-head"><span class="serif">${escapeHtml(a.pseudo)}</span><strong>${a.avg.toFixed(1)} en commun en moyenne</strong></div></li>`).join('')}</ol>`
+        : '<p class="empty">Il faut au moins deux Top ' + d.semi + ' enregistrés.</p>';
+
+    // ----- Culture G et blind tests : réussite question par question (tous joueurs, quelle que soit la communauté choisie)
+    const rate = (r) => (r.answered ? r.correct / r.answered : -1);
+    const qRow = (label, r, extra = '') => `<li class="adv-row"><div class="adv-head"><span>${label}</span><strong>${r.answered ? `${pct(r.correct, r.answered)} · ${r.correct}/${r.answered}` : 'pas de réponse'}</strong></div>${r.answered ? `<div class="adv-bar"><span style="width: ${Math.round(rate(r) * 100)}%"></span></div>` : ''}${extra}</li>`;
+    const cultureDone = (d.culture || []).filter(q => q.answered);
+    const cultureAll = cultureDone.reduce((t, q) => ({ a: t.a + q.answered, c: t.c + q.correct }), { a: 0, c: 0 });
+    const cultureHtml = cultureDone.length
+        ? `<p class="adv-line"><span class="small muted">Réussite globale</span> ${pct(cultureAll.c, cultureAll.a)} sur ${cultureAll.a} réponses · ${cultureDone.length}/${d.culture.length} questions jouées</p>
+           <h4 class="adv-sub">De la plus ratée à la mieux réussie</h4><ol class="adv-list">${[...cultureDone].sort((x, y) => rate(x) - rate(y)).map(q => qRow(escapeHtml(q.question), q, `<div class="adv-voters">${escapeHtml(q.category)}</div>`)).join('')}</ol>`
+        : '<p class="empty">Aucune réponse de Culture G pour l\'instant.</p>';
+    const blindHtml = (d.blind || []).map(t => { const played = t.songs.filter(x => x.answered);
+        return `<h4 class="adv-sub">${escapeHtml(t.name)} · ${played.length}/${t.songs.length} chansons jouées</h4>` + (played.length
+            ? `<ol class="adv-list">${played.map(x => qRow(`${x.n}. ${escapeHtml(x.title)} <span class="small muted">${escapeHtml(x.artist)}${x.points > 1 ? ` · ${x.points} pts` : ''}</span>`, x, x.phrase && x.phrase.answered ? `<div class="adv-voters">Phrase bonus trouvée : ${x.phrase.correct}/${x.phrase.answered}</div>` : '')).join('')}</ol>`
+            : '<p class="empty">Pas encore joué.</p>'); }).join('');
+
     box.innerHTML = `
         <div class="lb-where" role="group" aria-label="Communauté">
             ${[{ key: 'all', name: 'Tous' }, ...comms].map(c => `<button type="button" class="chip ${AdvStats.community === c.key ? 'active' : ''}" data-adv-community="${escapeHtml(c.key)}">${escapeHtml(c.name)}</button>`).join('')}
@@ -524,6 +594,9 @@ function renderAdvStats() {
             <span><strong>${finals.length}</strong> final</span>
             <span><strong>${costumeVoters}</strong> votants costume</span>
         </div>
+        ${advSection('keys', 'En un <em>coup d\'œil</em>', '', keys)}
+        ${advSection('todo', 'Qui n\'a pas encore <em>joué</em>', `${gamers.length} joueurs`, todo)}
+        ${advSection('best', 'Les meilleurs <em>pronostiqueurs</em>', d.step >= 1 ? `étape ${d.step}/3` : 'en attente', best)}
         ${advSection('or', 'Prono d\'<em>Or</em> : qui sera Miss France', nb('prono_or'), advRows(advTally(lists('prono_or'), winner), of('prono_or').length))}
         ${advSection('top15', `Top ${d.semi}`, nb('top15'), advRows(advTally(lists('top15'), top15Off), of('top15').length))}
         ${advSection('bonus15', `Bonus Top ${d.semi} <span class="small muted">(pariée éliminée)</span>`, nb('bonus_top15'), advRows(bonus15, of('bonus_top15').length))}
@@ -533,6 +606,9 @@ function renderAdvStats() {
             places.map((rows, i) => `<h4 class="adv-sub">${placeNames[i]}</h4>${advRows(rows, finals.length)}`).join(''))}
         ${d.photo ? advSection('photo', 'Coups de cœur sur photo', nb('photo_picks'), advRows(advTally(lists('photo_picks'), top15Off), of('photo_picks').length)) : ''}
         ${advSection('costume', 'Costume : qui a voté pour qui', `${votes.length} vote${votes.length > 1 ? 's' : ''}`, advRows(costume, 0))}
+        ${advSection('alike', 'Qui pense comme <em>qui</em>', `Top ${d.semi}`, alike)}
+        ${advSection('culture', 'Culture G, question par question', `${cultureDone.length} jouées`, cultureHtml)}
+        ${advSection('blind', 'Blind tests, chanson par chanson', 'toutes salles', blindHtml)}
         ${advSection('players', 'Joueur par <em>joueur</em>', `${players.length}`, perPlayer || '<p class="empty">Aucun joueur.</p>')}
         <p class="hint" style="margin-top: 12px;">Mis à jour à ${new Date(d.at).toLocaleTimeString('fr-FR')} · rafraîchi toutes les 5 secondes. ✓ = bon pronostic une fois l'étape validée.</p>`;
 }
@@ -560,15 +636,10 @@ document.addEventListener('app:ready', () => {
         const s = e.target.closest && e.target.closest('[data-adv]');
         if (s && e.target === s) { if (s.open) AdvStats.open.add(s.dataset.adv); else AdvStats.open.delete(s.dataset.adv); }
     }, true);
-    $('admin-adv-toggle').addEventListener('click', () => {
-        const body = $('admin-adv-body');
-        body.hidden = !body.hidden;
-        $('admin-adv-toggle').textContent = body.hidden ? 'Afficher les statistiques' : 'Masquer les statistiques';
-        if (!body.hidden) loadAdvStats().catch(err => toast(err.message, 'error'));
-    });
+    App.loaders.stats = () => loadAdvStats();
     // En direct : tant que le panneau est affiché et l'onglet admin visible
     AdvStats.timer = setInterval(() => {
-        if (App.current !== 'admin' || document.hidden || $('admin-adv-body').hidden) return;
+        if (App.current !== 'stats' || document.hidden) return;
         // Pas de rafraîchissement pendant qu'on fait défiler une liste au doigt : on attend le prochain tour
         loadAdvStats().catch(() => {});
     }, 5000);

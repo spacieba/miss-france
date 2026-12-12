@@ -27,6 +27,7 @@
         <div class="app-header-inner">
             <button type="button" class="masthead-mini" data-go="une" aria-label="Retour à la Une">Miss France <em class="edition-year">2027</em></button>
             <div class="header-right">
+                <button type="button" class="admin-pill admin-pill-ghost" id="stats-btn" data-go="stats" hidden>Stats</button>
                 <button type="button" class="admin-pill" id="admin-btn" data-go="admin" hidden>Admin</button>
                 <button type="button" class="score-pill" data-go="leaderboard" aria-label="Mon score et mon rang">
                     <span id="header-score">0 pt</span><span class="rank" id="header-rank"></span>
@@ -375,6 +376,15 @@
             <p class="hint">Les pronostics se verrouillent étape par étape, au moment où les résultats officiels tombent pendant l'émission. Les ex-æquo partagent la même place.</p>
         </section>
 
+        <!-- STATISTIQUES (admin seulement) -->
+        <section id="stats" class="section" aria-labelledby="stats-title">
+            <div class="page-head">
+                <div class="page-head-row"><p class="kicker">Rédaction · admin</p><p class="kicker blue" id="stats-kicker">En direct</p></div>
+                <h1 class="headline" id="stats-title">Les <em>statistiques</em></h1>
+            </div>
+            <div id="admin-adv"><div id="admin-adv-body"><p class="empty">Chargement…</p></div></div>
+        </section>
+
         <!-- ADMIN -->
         <section id="admin" class="section" aria-labelledby="admin-title">
             <div class="page-head">
@@ -390,12 +400,6 @@
             <div class="admin-stats stat-row">
                 <div class="stat-cell"><span class="v" id="admin-users">–</span><span class="l">Joueurs</span></div>
                 <div class="stat-cell"><span class="v" id="admin-pronos">–</span><span class="l">Pronostics</span></div>
-            </div>
-            <div class="admin-block" id="admin-adv">
-                <h3>Les <em>statistiques</em> avancées</h3>
-                <p class="hint">Qui a voté quoi, et combien de voix pour chaque Miss à chaque étape. En direct.</p>
-                <button type="button" class="btn btn-ghost btn-block" id="admin-adv-toggle">Afficher les statistiques</button>
-                <div id="admin-adv-body" hidden style="margin-top: 14px;"></div>
             </div>
             <div class="admin-block" id="admin-step1"></div>
             <div class="admin-block" id="admin-step2"></div>
@@ -433,21 +437,6 @@
             </div>
         </section>
     </main>
-
-    <nav class="bottom-nav" aria-label="Navigation principale">
-        <div class="bottom-nav-inner">
-            <button type="button" class="nav-btn active" data-go="une">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5" y="3" width="14" height="18"/><path d="M8 7h8M8 11h8M8 15h5"/></svg>La Une</button>
-            <button type="button" class="nav-btn" data-go="pronostics">
-                <svg viewBox="0 0 44 30" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" aria-hidden="true"><path d="M4 26 L2 8 L13 17 L22 3 L31 17 L42 8 L40 26 Z"/></svg>Pronos</button>
-            <button type="button" class="nav-btn" data-go="culture-g">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5C6.5 4 9.5 4 12 5.5v14C9.5 18 6.5 18 4 19.5z"/><path d="M20 5.5C17.5 4 14.5 4 12 5.5v14c2.5-1.5 5.5-1.5 8 0z"/></svg>Culture G</button>
-            <button type="button" class="nav-btn" data-go="costume">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 6a2 2 0 1 1 2 2c-1 0-2 .7-2 1.7V10"/><path d="M12 10l9 6.5c.7.5.4 1.5-.5 1.5h-17c-.9 0-1.2-1-.5-1.5z"/></svg>Costume</button>
-            <button type="button" class="nav-btn" data-go="leaderboard">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 20h18M5 20v-6h4v6M10 20V8h4v12M15 20v-9h4v9"/></svg>Classement</button>
-        </div>
-    </nav>
 
     <div class="toast-zone" id="toasts" aria-live="polite"></div>
 

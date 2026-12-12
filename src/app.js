@@ -2662,6 +2662,12 @@ admin.get('/advanced-stats', wrap(async (req, res) => {
     select a.pseudo::text as voter, b.pseudo::text as voted_for
     from costume_votes cv join users a on a.id = cv.voter_id join users b on b.id = cv.voted_for
     order by cv.voted_at`;
+  // Réussite question par question (Culture G) et chanson par chanson (blind tests, toutes salles confondues)
+  const perQuestion = (rows) => new Map(rows.map(r => [r.question_id, r]));
+  const cultureBy = perQuestion(await sql`select a.question_id, count(*) as answered, count(*) filter (where a.is_correct) as correct
+    from culture_g_answers a join users u on u.id = a.user_id where not u.is_admin group by a.question_id`);
+  const blindBy = perQuestion(await sql`select a.question_id, count(*) as answered, count(*) filter (where a.is_correct) as correct
+    from blind_answers a join users u on u.id = a.user_id where not u.is_admin group by a.question_id`);
   res.json({
     at: Date.now(),
     step: official.current_step || 0,
@@ -2673,7 +2679,18 @@ admin.get('/advanced-stats', wrap(async (req, res) => {
       photo_picks: p.photo_picks || [], top15: p.top15 || [], bonus_top15: p.bonus_top15 || null, prono_or: p.prono_or || null,
       top5: p.top5 || [], bonus_top5: p.bonus_top5 || null, classement_final: p.classement_final || [], submitted_at: p.submitted_at || null
     })),
-    costumeVotes: votes
+    costumeVotes: votes,
+    culture: [...cultureGIndex.values()].map(({ question: q, categoryKey }) => {
+      const r = cultureBy.get(q.id) || { answered: 0, correct: 0 };
+      return { id: q.id, category: cultureGQuestions[categoryKey].name, question: q.question, answered: Number(r.answered), correct: Number(r.correct) };
+    }),
+    blind: BLINDS.map((t, i) => ({
+      name: blindName(i),
+      songs: t.songs.map((x, k) => {
+        const r = blindBy.get(x.id) || { answered: 0, correct: 0 }; const ph = x.phrase ? (blindBy.get(blindPhraseId(x)) || { answered: 0, correct: 0 }) : null;
+        return { n: k + 1, title: x.title, artist: x.artist, points: blindSongBase(t, x), answered: Number(r.answered), correct: Number(r.correct), phrase: ph ? { answered: Number(ph.answered), correct: Number(ph.correct) } : null };
+      })
+    }))
   });
 }));
 

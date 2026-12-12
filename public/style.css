@@ -24,7 +24,7 @@
     --serif: 'Instrument Serif', 'Times New Roman', serif;
     --sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
 
-    --nav-h: 68px;
+    --nav-h: 0px; /* plus de menu du bas : on revient à la Une par le titre, en haut */
     --safe-b: env(safe-area-inset-bottom, 0px);
     --max: 720px;
 }
@@ -221,6 +221,19 @@ a:hover { color: var(--ink); }
     font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
 }
 .admin-pill[hidden] { display: none; }
+.admin-pill-ghost { background: none; color: var(--blue); box-shadow: inset 0 0 0 1.5px var(--blue); }
+/* Hors de la Une, le titre de l'en-tête sert de retour */
+body.off-une .masthead-mini::before { content: '← '; font-family: var(--sans, inherit); }
+.adv-keys { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0 14px; }
+.adv-key { padding: 10px 12px; background: var(--paper-2, rgba(0,0,0,0.04)); }
+.adv-key .l { display: block; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-2); }
+.adv-key .v { display: block; font-family: var(--serif); font-size: 20px; line-height: 1.15; margin-top: 2px; }
+.adv-key .s { display: block; font-size: 12px; color: var(--ink-2); }
+.adv-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 4px 0 14px; }
+.adv-table th { text-align: right; font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); padding: 4px 4px; font-weight: 600; }
+.adv-table th:first-child, .adv-table td:first-child { text-align: left; }
+.adv-table td { text-align: right; padding: 6px 4px; border-top: 1px dotted var(--line); }
+.adv-table td:first-child { font-family: var(--serif); font-size: 16px; }
 
 .main {
     max-width: var(--max);
