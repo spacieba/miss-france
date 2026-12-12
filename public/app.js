@@ -354,7 +354,7 @@ async function loadUne() {
         { go: 'pronostics', title: 'Les pronostics', sub: step >= 1 ? 'Résultats en cours' : photoOpen() ? `Pré-sélection ouverte${pronos?.photo_picks?.length ? ` · ${pronos.photo_picks.length}/${App.edition.photoProno.picks} coups de cœur` : ''}` : (top15Count ? `Top ${SEMI()} : ${top15Count}/${SEMI()}${pronos.prono_or ? ' · prono d\'or choisi' : ''}` : 'Pas encore commencé'), pts: s.pronostics_score },
         { go: 'culture-g', title: 'La Culture G', sub: cg.totalAnswers ? `${cg.totalAnswers}/${cg.totalQuestions} réponses` : 'Le vrai test des candidates', pts: s.culture_g_score },
         ...(!hasCostume() ? [] : [{ go: 'costume', title: 'Le meilleur costume', sub: myPhoto.photo ? (myPhoto.isPublic ? 'Mon look est en ligne' : 'Mon look est privé') : 'Poster mon look', pts: s.defis_score }]),
-        ...(isAway() && !blindRoom() ? [] : [{ go: 'blind', title: 'Le blind test', sub: blindRoom() ? `En direct, avec ${blindRoom().name}${blindRoom().host ? ` · animé par ${blindRoom().host}` : ''}` : `En direct, à ${placeName()}`, pts: s.blind_points }]),
+        ...(isAway() && !blindRoom() ? [] : [{ go: 'blind', title: 'Le blind test', sub: `En direct, à ${placeName()} ou ailleurs`, pts: s.blind_points }]),
         ...(isAway() || !App.edition.pique ? [] : [{ go: 'pique', title: App.edition.pique.name, sub: `${App.edition.pique.count} sauces de plus en plus fortes · tout le monde joue à chaque alerte`, pts: s.pique_points }]),
         ...(isAway() || !App.edition.tortilla ? [] : [{ go: 'tortilla', title: App.edition.tortilla.name, sub: `Duels tirés au sort · ${App.edition.tortilla.points} pts la victoire`, pts: s.tortilla_points }]),
         ...(!App.edition.mini ? [] : [
