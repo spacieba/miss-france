@@ -1,5 +1,5 @@
 /* ============================================================
-   Le palmarès : classement général et par jeu
+   Les classements : général et par jeu
    ============================================================ */
 
 // Trois classements (tout le monde, sur place, équipes), chacun en « toutes les épreuves » ou « pronostics seuls »
@@ -77,8 +77,8 @@ function renderBoard(rows, { value, unit = 'pts', detail, isMe }) {
 
 // Les quatre grands onglets : une communauté chacune, plus le classement « Général » de tout le monde mélangé
 const GAME_LABEL = { total: 'Général', pronostics: 'Pronostics', culture: 'Culture G', costume: 'Costume', blind: 'Blind test', karaoke: 'Karaoké', pique: 'Ça pique', tortilla: 'Tortilla', mini: 'Mini-jeux' };
-const ONSITE_GAMES = ['blind', 'karaoke', 'pique', 'tortilla'];
-const GAME_ORDER = ['pronostics', 'culture', 'costume', 'blind', 'karaoke', 'pique', 'tortilla', 'mini'];
+const ONSITE_GAMES = ['blind', 'pique', 'tortilla'];
+const GAME_ORDER = ['pronostics', 'culture', 'costume', 'blind', 'pique', 'tortilla', 'mini'];
 
 function boardGroups() {
     const list = (App.edition.communities || []).map(c => ({ key: c.key, name: c.name, games: c.games }));

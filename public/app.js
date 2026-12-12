@@ -243,7 +243,6 @@ function go(section, { push = true } = {}) {
     window.scrollTo({ top: 0 });
     if (push && location.hash !== `#${section}`) history.pushState({ section }, '', `#${section}`);
     if (typeof updateBlindBanner === 'function' && typeof Blind !== 'undefined') updateBlindBanner(Blind.data);
-    if (typeof updateKaraokeBanner === 'function') updateKaraokeBanner();
     if (typeof updatePiqueBanner === 'function') updatePiqueBanner();
     if (typeof updateTortillaBanner === 'function') updateTortillaBanner();
     if (typeof updateMiniBanner === 'function') updateMiniBanner();
@@ -354,16 +353,14 @@ async function loadUne() {
         { go: 'candidates', title: 'Les candidates', sub: `${App.candidates.length} portraits : photos et biographies`, pts: null },
         { go: 'pronostics', title: 'Les pronostics', sub: step >= 1 ? 'Résultats en cours' : photoOpen() ? `Pré-sélection ouverte${pronos?.photo_picks?.length ? ` · ${pronos.photo_picks.length}/${App.edition.photoProno.picks} coups de cœur` : ''}` : (top15Count ? `Top ${SEMI()} : ${top15Count}/${SEMI()}${pronos.prono_or ? ' · prono d\'or choisi' : ''}` : 'Pas encore commencé'), pts: s.pronostics_score },
         { go: 'culture-g', title: 'La Culture G', sub: cg.totalAnswers ? `${cg.totalAnswers}/${cg.totalQuestions} réponses` : 'Le vrai test des candidates', pts: s.culture_g_score },
+        ...(!hasCostume() ? [] : [{ go: 'costume', title: 'Le meilleur costume', sub: myPhoto.photo ? (myPhoto.isPublic ? 'Mon look est en ligne' : 'Mon look est privé') : 'Poster mon look', pts: s.defis_score }]),
         ...(isAway() && !blindRoom() ? [] : [{ go: 'blind', title: 'Le blind test', sub: blindRoom() ? `En direct, avec ${blindRoom().name}${blindRoom().host ? ` · animé par ${blindRoom().host}` : ''}` : `En direct, à ${placeName()}`, pts: s.blind_points }]),
-        ...(isAway() ? [] : [{ go: 'karaoke', title: 'Miss Karaoké', sub: `On chante, le public note · à ${placeName()}`, pts: s.karaoke_points }]),
         ...(isAway() || !App.edition.pique ? [] : [{ go: 'pique', title: App.edition.pique.name, sub: `${App.edition.pique.count} sauces de plus en plus fortes · tout le monde joue à chaque alerte`, pts: s.pique_points }]),
         ...(isAway() || !App.edition.tortilla ? [] : [{ go: 'tortilla', title: App.edition.tortilla.name, sub: `Duels tirés au sort · ${App.edition.tortilla.points} pts la victoire`, pts: s.tortilla_points }]),
         ...(!App.edition.mini ? [] : [
             { go: 'p4', title: 'Puissance 4', sub: `Défie qui tu veux, même à distance · classement à part, hors total`, pts: miniPts('p4') },
             { go: 'geo', title: 'Géo express', sub: 'Dix villes à situer · en solo ou en duel', pts: miniPts('geo') }
         ]),
-        ...(!hasCostume() ? [] : [{ go: 'costume', title: 'Le meilleur costume', sub: myPhoto.photo ? (myPhoto.isPublic ? 'Mon look est en ligne' : 'Mon look est privé') : 'Poster mon look', pts: s.defis_score }]),
-        { go: 'leaderboard', title: 'Le palmarès', sub: 'Le classement du comité', pts: null }
     ];
     $('une-toc').innerHTML = items.map((it, i) => {
         const locked = isLocked(it.go);
@@ -539,8 +536,8 @@ function renderTeamCard() {
 const isAway = () => Boolean(App.user) && !App.user.isAdmin && App.user.location === 'away';
 
 // Les jeux qui se jouent sur place n'existent pas pour un joueur à distance : ni rubrique, ni bandeau,
-// ni onglet du palmarès, ni ligne du règlement (tout ce qui porte `data-onsite` est masqué par la feuille de style).
-const ONSITE_SECTIONS = ['blind', 'karaoke', 'pique', 'tortilla'];
+// ni onglet des classements, ni ligne du règlement (tout ce qui porte `data-onsite` est masqué par la feuille de style).
+const ONSITE_SECTIONS = ['blind', 'pique', 'tortilla'];
 // Exception : une communauté à distance peut avoir sa salle de blind test (App.user.room, donné par le serveur)
 const blindRoom = () => (App.user && App.user.room ? (App.edition.blindRooms || []).find(r => r.id === App.user.room) || null : null);
 const offLimits = (section) => isAway() && ONSITE_SECTIONS.includes(section) && !(section === 'blind' && blindRoom());
@@ -550,8 +547,8 @@ function syncAway() {
     document.body.classList.toggle('has-room', Boolean(blindRoom()));
     const e = App.edition || {};
     const semi = Number(e.semiFinalists) || 15;
-    // À distance : sans les deux blind tests (30), le karaoké (15) ni les sauces
-    const max = semi * 5 + 280 + (e.photoProno ? e.photoProno.maxPoints : 0) + (e.pique ? e.pique.maxPoints : 0) + 0 - (away ? (blindRoom() ? 15 : 45) + (e.pique ? e.pique.maxPoints : 0) : 0);
+    // À distance : sans les deux blind tests (30) ni les sauces
+    const max = semi * 5 + 265 + (e.photoProno ? e.photoProno.maxPoints : 0) + (e.pique ? e.pique.maxPoints : 0) + 0 - (away ? (blindRoom() ? 0 : 30) + (e.pique ? e.pique.maxPoints : 0) : 0);
     document.querySelectorAll('.rules-max').forEach(el => { el.textContent = max; });
     $('rules-max-label').textContent = e.tortilla && !away ? 'Maximum possible, hors duels de tortilla' : 'Maximum possible';
     if (offLimits(App.current)) go('une');

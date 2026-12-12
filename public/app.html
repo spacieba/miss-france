@@ -51,9 +51,6 @@
     <button type="button" class="blind-banner tt-banner" id="mini-banner" data-go="p4" hidden>
         <span class="blind-dot" aria-hidden="true"></span><span id="mini-banner-text">Un défi t'attend</span><span class="blind-banner-go" id="mini-banner-go">Voir</span>
     </button>
-    <button type="button" class="blind-banner" id="karaoke-banner" data-go="karaoke" data-onsite hidden>
-        <span class="blind-dot" aria-hidden="true"></span><span id="karaoke-banner-text">Miss Karaoké : vote en cours</span><span class="blind-banner-go">Voter</span>
-    </button>
     <button type="button" class="blind-banner" id="blind-banner" data-go="blind" data-onsite data-room hidden>
         <span class="blind-dot" aria-hidden="true"></span><span id="blind-banner-text">Blind test en cours</span><span class="blind-banner-go">Jouer</span>
     </button>
@@ -61,6 +58,10 @@
     <main class="main" id="main">
         <!-- LA UNE -->
         <section id="une" class="section active" aria-labelledby="une-title">
+            <button type="button" class="board-link" data-go="leaderboard">
+                <span class="board-link-body"><span class="kicker">Qui est en tête ?</span><span class="serif">Les <em>classements</em></span></span>
+                <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 12h16M14 6l6 6-6 6"/></svg>
+            </button>
             <div class="cover">
                 <img class="cover-photo" id="une-cover-photo" src="/img/candidates/picardie-1.jpg" alt="">
                 <div class="cover-top"><span>Édition spéciale</span><span id="une-date">12 déc. 2026</span></div>
@@ -255,16 +256,6 @@
             <div id="blind-body"></div>
         </section>
 
-        <!-- MISS KARAOKÉ : le public note -->
-        <section id="karaoke" class="section" aria-labelledby="karaoke-title">
-            <div class="page-head">
-                <div class="page-head-row"><p class="kicker blue" id="karaoke-kicker">En attente</p><p class="kicker">Le public note</p></div>
-                <h1 class="headline" id="karaoke-title">Miss<br><em>Karaoké</em></h1>
-            </div>
-            <div class="admin-block blind-remote" id="karaoke-remote" hidden></div>
-            <p class="kicker" id="karaoke-players-view" hidden style="margin-bottom: 10px;">Ce que voient les joueurs</p>
-            <div id="karaoke-body"></div>
-        </section>
 
         <!-- ÇA PIQUE : les piments, tout le monde joue à chaque alerte -->
         <section id="pique" class="section" aria-labelledby="pique-title">
@@ -333,7 +324,7 @@
         <section id="leaderboard" class="section" aria-labelledby="lb-title">
             <div class="page-head">
                 <p class="kicker" id="lb-kicker">Le classement</p>
-                <h1 class="headline" id="lb-title">Le <em>palmarès</em></h1>
+                <h1 class="headline" id="lb-title">Les <em>classements</em></h1>
             </div>
             <div class="lb-tabs lb-groups" id="lb-groups" role="tablist" aria-label="Communautés"></div>
             <div class="lb-tabs lb-subtabs" id="lb-subtabs" role="tablist" aria-label="Classements"></div>
@@ -366,7 +357,6 @@
             <ul class="rules">
                 <li><span>Culture G (3 meilleurs scores)</span><strong>15 · 10 · 5</strong></li>
                 <li data-onsite data-room><span>Chaque blind test, il y en a deux (3 meilleurs scores) · sur place</span><strong>15 · 10 · 5</strong></li>
-                <li data-onsite><span>Miss Karaoké (3 meilleures notes du public) · sur place</span><strong>15 · 10 · 5</strong></li>
                 <li id="rules-pique" data-onsite hidden><span>Ça pique : chaque sauce réussie, de la n° 1 à la n° <span class="pique-count">8</span> · sur place, tout le monde joue à chaque alerte</span><strong id="rules-pique-pts">2 à 12</strong></li>
                 <li id="rules-tortilla" data-onsite hidden><span>Tortilla challenge : chaque duel gagné · sur place, par tirage au sort</span><strong id="rules-tortilla-pts">7 pts</strong></li>
                 <li id="rules-mini" hidden><span>Puissance 4 et Géo express : classement à part, ne compte pas dans le général · ouvert à tous</span><strong id="rules-mini-pts">hors total</strong></li>
@@ -445,7 +435,6 @@
     <script src="pronostics.js"></script>
     <script src="games.js"></script>
     <script src="blind.js"></script>
-    <script src="karaoke.js"></script>
     <script src="pique.js"></script>
     <script src="tortilla.js"></script>
     <script src="mini.js"></script>

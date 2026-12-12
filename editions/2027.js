@@ -418,7 +418,7 @@ module.exports = {
     // `location` : 'home' = sur place (jeux en direct), 'away' = à distance.
     communities: [
       { key: 'jarrie', name: 'Jarrie', location: 'home', blurb: 'Sur place, avec le comité : toutes les épreuves',
-        games: ['pronostics', 'culture', 'costume', 'blind', 'karaoke', 'pique', 'tortilla', 'mini'] },
+        games: ['pronostics', 'culture', 'costume', 'blind', 'pique', 'tortilla', 'mini'] },
       { key: 'pivois', name: 'Pivois', location: 'away', blurb: 'À distance : pronostics, Culture G, costume et blind test de leur côté',
         games: ['pronostics', 'culture', 'costume', 'blind'] },
       { key: 'bouillac_leroyer', name: 'Bouillac / Leroyer', location: 'away', blurb: 'À distance : pronostics et Culture G',

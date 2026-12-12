@@ -217,7 +217,7 @@ async function adminUserAct(id, act, communityKey) {
             const data = await api(`/api/admin/users/${id}/photo`, { method: 'DELETE' });
             toast(data.message, 'success');
         } else if (act === 'reset') {
-            if (!confirm(`Remettre ${user.pseudo} à zéro ?\n\nSes pronostics, ses réponses, ses votes, ses sauces piquantes, ses duels et ses passages au karaoké sont effacés, ainsi que les votes reçus pour son costume. Son compte et sa photo restent. Impossible de revenir en arrière.`)) return;
+            if (!confirm(`Remettre ${user.pseudo} à zéro ?\n\nSes pronostics, ses réponses, ses votes, ses sauces piquantes et ses duels sont effacés, ainsi que les votes reçus pour son costume. Son compte et sa photo restent. Impossible de revenir en arrière.`)) return;
             const data = await api(`/api/admin/users/${id}/reset`, { method: 'POST' });
             toast(data.message, 'success');
         } else if (act === 'delete') {
@@ -242,7 +242,7 @@ async function adminResetAll() {
 
 // Remise à zéro d'une épreuve (ou de toutes), sans toucher aux comptes
 const RESET_GAMES = () => [
-    ['pronostics', 'Les pronostics'], ['culture', 'La Culture G'], ['blind', 'Le blind test'], ['karaoke', 'Miss Karaoké'],
+    ['pronostics', 'Les pronostics'], ['culture', 'La Culture G'], ['blind', 'Le blind test'],
     ...(App.edition.pique ? [['pique', App.edition.pique.name]] : []),
     ...(App.edition.tortilla ? [['tortilla', App.edition.tortilla.name]] : []),
     ...(App.edition.mini ? [['mini', 'Les mini-jeux (Puissance 4, Géo express)']] : []),
@@ -252,7 +252,7 @@ async function adminResetGame(game) {
     const label = game === 'all' ? 'toutes les épreuves' : (RESET_GAMES().find(g => g[0] === game) || [])[1];
     if (!label) return toast('Choisis une épreuve.', 'error');
     const what = game === 'all'
-        ? 'Tous les pronostics, réponses, votes, sauces piquantes, duels et passages au karaoké sont effacés, pour tout le monde. Les joueurs restent inscrits, avec leur photo.'
+        ? 'Tous les pronostics, réponses, votes, sauces piquantes et duels sont effacés, pour tout le monde. Les joueurs restent inscrits, avec leur photo.'
         : game === 'pronostics' ? 'Les pronostics de tous les joueurs sont effacés : chacun devra les refaire.'
             : 'Les réponses et les points de cette épreuve sont effacés pour tout le monde.';
     if (!confirm(`Remettre à zéro : ${label} ?\n\n${what}\n\nImpossible de revenir en arrière.`)) return;
@@ -393,7 +393,7 @@ async function renderAdminTeams(data) {
         <ul class="rules">${teams.map(t => `<li><span>${escapeHtml(t.name)} · ${t.size} joueur${t.size > 1 ? 's' : ''}</span><strong>${t.total} pts</strong></li>`).join('')}</ul>
         <p class="kicker" style="margin-top: 14px;">Ajouter une épreuve d'équipe</p>
         <form id="admin-team-form" class="team-form">
-            <input type="text" class="input" id="team-event-label" maxlength="60" placeholder="Nom de l'épreuve (ex. Karaoké)" autocomplete="off">
+            <input type="text" class="input" id="team-event-label" maxlength="60" placeholder="Nom de l'épreuve (ex. Quiz)" autocomplete="off">
             <div class="team-form-row">
                 <select class="input" id="team-event-team" aria-label="Équipe gagnante">${teams.map(t => `<option value="${escapeHtml(t.key)}">${escapeHtml(t.short || t.name)}</option>`).join('')}</select>
                 <input type="number" class="input" id="team-event-points" value="10" step="1" aria-label="Points">
