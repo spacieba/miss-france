@@ -88,7 +88,7 @@ function boardGroups() {
 
 function boardTabs(group) {
     const away = typeof isAway === 'function' && isAway();
-    const games = group.games.filter(g => !(away && ONSITE_GAMES.includes(g)) && !(g === 'pique' && !App.edition.pique) && !(g === 'tortilla' && !App.edition.tortilla) && !(g === 'mini' && !App.edition.mini));
+    const games = group.games.filter(g => !(away && ONSITE_GAMES.includes(g) && !(g === 'blind' && typeof blindRoom === 'function' && blindRoom())) && !(g === 'pique' && !App.edition.pique) && !(g === 'tortilla' && !App.edition.tortilla) && !(g === 'mini' && !App.edition.mini));
     return ['total', ...games];
 }
 

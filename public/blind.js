@@ -40,7 +40,7 @@ function renderBlind() {
         return;
     }
 
-    const manche = d.tests > 1 ? `${d.name} · ` : '';
+    const manche = (d.room ? `${d.room.name} · ` : '') + (d.tests > 1 ? `${d.name} · ` : '');
     $('blind-kicker').textContent = manche + (d.phase === 'idle' ? 'En attente' : d.phase === 'theme' ? 'La question finale' : d.phase === 'done' ? 'Terminé' : `Chanson ${d.index + 1} / ${d.total}`);
     $('blind-score').textContent = `${d.myPoints || 0} pt${d.myPoints > 1 ? 's' : ''}`;
 
@@ -188,7 +188,8 @@ function updateBlindBanner(state) {
 
 function loadBlind() {
     // L'admin pilote d'ici : la télécommande s'affiche au-dessus de l'écran des joueurs
-    const admin = App.user.isAdmin;
+    // … et l'hôte d'une communauté pilote le blind test de sa salle de la même façon
+    const admin = App.user.isAdmin || Boolean(App.user.blindHost);
     $('blind-remote').hidden = !admin;
     $('blind-players-view').hidden = !admin;
     if (admin && typeof renderAdminBlind === 'function') renderAdminBlind().catch(() => {});
@@ -242,7 +243,7 @@ document.addEventListener('app:ready', () => {
     // Rafraîchissement : rapide sur l'écran du blind test, plus lent ailleurs (pour le bandeau)
     let tick = 0;
     setInterval(() => {
-        if (document.visibilityState !== 'visible' || App.current === 'admin' || isAway() || isPreview()) return;
+        if (document.visibilityState !== 'visible' || App.current === 'admin' || (isAway() && !App.user.room) || isPreview()) return;
         tick++;
         const typing = document.activeElement && ['blind-theme-input', 'blind-phrase-input'].includes(document.activeElement.id);
         if (App.current === 'blind') { if (!typing) refreshBlind().catch(() => {}); }

@@ -402,6 +402,7 @@ app.get('/api/edition', wrap(async (req, res) => {
     build: (process.env.VERCEL_GIT_COMMIT_SHA || 'local').slice(0, 12),
     place: edition.party?.place || null,
     communities: COMMUNITIES.map(c => ({ key: c.key, name: c.name, location: c.location, blurb: c.blurb || '', games: c.games })),
+    blindRooms: ROOMS.map(r => ({ id: r.id, name: r.name || r.id, host: r.host || null })),
     teams: TEAMS,
     theme: edition.theme || null,
     pique: PIQUE ? { name: PIQUE.name || 'Ça pique', count: PEPPERS.length, maxPoints: PIQUE_MAX } : null,
@@ -561,7 +562,7 @@ app.get('/api/me', requireAuth, wrap(async (req, res) => {
   }
   const [score] = await sql`select * from scores where user_id = ${req.user.id}`;
   res.json({
-    user: { id: req.user.id, pseudo: req.user.pseudo, is_admin: req.user.is_admin ? 1 : 0, isAdmin: req.user.is_admin, location: req.user.location || null, community: req.user.community || null, team: req.user.team || null, avatar: null },
+    user: { id: req.user.id, pseudo: req.user.pseudo, is_admin: req.user.is_admin ? 1 : 0, isAdmin: req.user.is_admin, location: req.user.location || null, community: req.user.community || null, team: req.user.team || null, room: userRoom(req.user) || null, blindHost: isRoomHost(req.user), avatar: null },
     partyCode: PARTY_CODE || null,
     score
   });
@@ -930,12 +931,30 @@ app.get('/api/costume/results', requireAuth, wrap(async (req, res) => {
 
 const BLINDS = (edition.blindTests || (edition.blindTest ? [edition.blindTest] : [])).filter(t => t && t.songs?.length);
 const BLIND = BLINDS[0] || null; // sert seulement à savoir s'il existe un blind test
-const blindState = (official) => {
-  const st = { test: 0, phase: 'idle', index: -1, done: [], ...(official?.blind || {}) };
+// Salles : en plus de la salle principale (''), une communauté à distance peut jouer les mêmes blind tests de son côté
+// (edition.blindRooms = [{ id, name, host }], où id est la clé de la communauté). Son hôte a la télécommande ; réponses,
+// chrono, classement et podium sont à part. La salle d'un joueur est sa communauté (users.community) ;
+// official_results.blind_rooms garde l'état de chaque salle.
+const ROOMS = (edition.blindRooms || []).filter(r => r && r.id);
+const ROOM_IDS = ROOMS.length ? ROOMS.map(r => r.id) : ['-'];
+const roomById = (id) => ROOMS.find(r => r.id === id) || null;
+const userRoom = (user) => (user && !user.is_admin && roomById(user.community) ? user.community : '');
+const isRoomHost = (user) => { const r = user && !user.is_admin && roomById(user.community); return Boolean(r && r.host && normalizeText(r.host) === normalizeText(user.pseudo)); };
+// L'hôte voit les titres sur sa télécommande : comme l'admin dans la salle principale, il ne marque pas de points
+const roomHost = (room) => String(roomById(room)?.host || '').toLowerCase();
+const roomInfo = (room) => (room ? { id: room, name: roomById(room).name || room } : null);
+const blindState = (official, room = '') => {
+  const st = { test: 0, phase: 'idle', index: -1, done: [], ...((room ? official?.blind_rooms?.[room] : official?.blind) || {}) };
   if (!BLINDS[st.test]) st.test = 0;
   if (!Array.isArray(st.done)) st.done = [];
   return st;
 };
+const blindAnyDone = (official) => ['', ...ROOMS.map(r => r.id)].some(room => blindState(official, room).done.length);
+async function saveBlindState(room, next) {
+  if (!room) return sql`update official_results set blind = ${sql.json(next)} where id = 1`;
+  const official = await getOfficial();
+  return sql`update official_results set blind_rooms = ${sql.json({ ...(official.blind_rooms || {}), [room]: next })} where id = 1`;
+}
 const blindThemeId = (t) => t.themeId || 'theme';
 // Bonus « phrase » : pour les chansons qui en ont une (song.phrase), une réponse libre en plus, rangée sous l'identifiant « <chanson>:p »
 const blindPhraseId = (song) => `${song.id}:p`;
@@ -943,15 +962,16 @@ const blindIds = (t) => [...t.songs.map(x => x.id), ...t.songs.filter(x => x.phr
 // Rapidité : t.fastest = [2, 1] donne des points en plus aux plus rapides à avoir BIEN répondu (1er, 2e…), à la révélation.
 // Le chrono part à l'ouverture des réponses par l'admin (st.openedAt, heure de la base) et s'arrête à la DERNIÈRE réponse
 // envoyée (blind_answers.created_at) : changer d'avis coûte du temps.
-const blindFastRows = (song) => sql`
+const blindFastRows = (song, room = '') => sql`
   select a.user_id, u.pseudo::text as pseudo, a.created_at from blind_answers a join users u on u.id = a.user_id
-  where a.question_id = ${song.id} and a.is_correct and not u.is_admin order by a.created_at, a.user_id`;
+  where a.question_id = ${song.id} and a.is_correct and not u.is_admin and (case when u.community in ${sql(ROOM_IDS)} then u.community else '' end) = ${room} and lower(u.pseudo::text) <> ${roomHost(room)} order by a.created_at, a.user_id`;
 // Une chanson difficile peut valoir plus (song.points), sinon pointsPerSong
 const blindSongBase = (t, song) => song.points || t.pointsPerSong || 1;
-async function blindAwardFastest(t, song) {
+async function blindAwardFastest(t, song, room = '') {
   const base = blindSongBase(t, song); const bonus = t.fastest || [];
-  const rows = await blindFastRows(song);
-  await sql`update blind_answers set points = ${base} where question_id = ${song.id} and is_correct`;
+  const rows = await blindFastRows(song, room);
+  await sql`update blind_answers set points = ${base} where question_id = ${song.id} and is_correct
+    and user_id in (select u.id from users u where (case when u.community in ${sql(ROOM_IDS)} then u.community else '' end) = ${room})`;
   for (let i = 0; i < Math.min(bonus.length, rows.length); i++) {
     await sql`update blind_answers set points = ${base + bonus[i]} where question_id = ${song.id} and user_id = ${rows[i].user_id}`;
   }
@@ -973,9 +993,9 @@ const blindThemeOk = (t, text) => {
   return (t.theme?.keywords || []).some(k => s.includes(k));
 };
 
-const blindRows = () => sql`
+const blindRows = (room = '') => sql`
   select u.id, u.pseudo::text as pseudo, a.question_id, a.points
-  from blind_answers a join users u on u.id = a.user_id where not u.is_admin`;
+  from blind_answers a join users u on u.id = a.user_id where not u.is_admin and (case when u.community in ${sql(ROOM_IDS)} then u.community else '' end) = ${room} and lower(u.pseudo::text) <> ${roomHost(room)}`;
 // Classement d'un blind test : total des points de chaque joueur sur ses questions
 function blindTotals(rows, t) {
   const ids = new Set(blindIds(t)); const by = new Map();
@@ -995,10 +1015,15 @@ function blindAwards(rows, t) {
 }
 // blind_points = somme des points gagnés à chaque blind test terminé
 async function recalculateBlindPoints() {
-  const st = blindState(await getOfficial());
-  const rows = await blindRows();
+  const official = await getOfficial();
   const total = new Map();
-  for (const i of st.done) { if (BLINDS[i]) blindAwards(rows, BLINDS[i]).forEach((pts, id) => total.set(id, (total.get(id) || 0) + pts)); }
+  // Chaque salle a son propre podium
+  for (const room of ['', ...ROOMS.map(r => r.id)]) {
+    const st = blindState(official, room);
+    if (!st.done.length) continue;
+    const rows = await blindRows(room);
+    for (const i of st.done) { if (BLINDS[i]) blindAwards(rows, BLINDS[i]).forEach((pts, id) => total.set(id, (total.get(id) || 0) + pts)); }
+  }
   await sql.begin(async tx => {
     await tx`update scores set blind_points = 0`;
     for (const [id, pts] of total) await tx`update scores set blind_points = ${pts} where user_id = ${id}`;
@@ -1007,9 +1032,9 @@ async function recalculateBlindPoints() {
 }
 
 // À la révélation : le temps et le rang de rapidité du joueur, et les plus rapides (avec leur bonus)
-async function blindSpeedView(t, song, st, userId) {
+async function blindSpeedView(t, song, st, userId, room = '') {
   if (!t.fastest || !st.openedAt) return null;
-  const rows = await blindFastRows(song);
+  const rows = await blindFastRows(song, room);
   const secs = (r) => Math.max(0, Math.round((new Date(r.created_at).getTime() - st.openedAt) / 100) / 10);
   const mine = rows.findIndex(r => r.user_id === userId);
   return {
@@ -1021,13 +1046,15 @@ async function blindSpeedView(t, song, st, userId) {
 
 app.get('/api/blind', requireAuth, wrap(async (req, res) => {
   if (!BLIND) return res.json({ enabled: false });
-  if (!req.user.is_admin && req.user.location === 'away') return res.json({ enabled: true, away: true, phase: 'idle', index: -1, total: BLIND.songs.length });
-  const st = blindState(await getOfficial());
+  const room = userRoom(req.user);
+  if (!req.user.is_admin && req.user.location === 'away' && !room) return res.json({ enabled: true, away: true, phase: 'idle', index: -1, total: BLIND.songs.length });
+  const st = blindState(await getOfficial(), room);
   const T = BLINDS[st.test];
   const ids = new Set(blindIds(T)); const themeId = blindThemeId(T);
   const mine = (await sql`select question_id, answer, is_correct, points from blind_answers where user_id = ${req.user.id}`).filter(m => ids.has(m.question_id));
   const out = {
     enabled: true, phase: st.phase, index: st.index, total: T.songs.length,
+    room: roomInfo(room), host: isRoomHost(req.user),
     test: st.test, tests: BLINDS.length, name: blindName(st.test), more: BLINDS.some((_, i) => i !== st.test && !st.done.includes(i)),
     themeBonus: blindAsksTheme(T) ? T.themeBonus : 0, awards: T.awards,
     fastest: T.fastest || null, pointsPerSong: T.pointsPerSong || 1, hardPoints: Math.max(0, ...T.songs.map(x => x.points || 0)),
@@ -1042,7 +1069,7 @@ app.get('/api/blind', requireAuth, wrap(async (req, res) => {
     out.myPhrase = p ? p.answer : null;
     if (st.phase === 'revealed') {
       out.reveal = { correct: song.correct, title: song.title, artist: song.artist, isCorrect: Boolean(a?.is_correct), points: a?.points || 0, last: st.index === T.songs.length - 1,
-        speed: await blindSpeedView(T, song, st, req.user.id),
+        speed: await blindSpeedView(T, song, st, req.user.id, room),
         final: blindAsksTheme(T), phraseOk: Boolean(p?.is_correct), link: song.phrase ? song.link : null };
     }
   }
@@ -1063,7 +1090,7 @@ app.get('/api/blind', requireAuth, wrap(async (req, res) => {
   const hidden = st.phase === 'open' && song ? [song.id, blindPhraseId(song)] : st.phase === 'theme' ? [themeId] : [];
   out.myPoints = mine.filter(m => !hidden.includes(m.question_id)).reduce((n, m) => n + m.points, 0);
   if (st.phase === 'revealed' || st.phase === 'done') {
-    const rows = await blindRows();
+    const rows = await blindRows(room);
     const awards = st.phase === 'done' ? blindAwards(rows, T) : new Map();
     out.ranking = blindTotals(rows, T).map(r => ({ pseudo: r.pseudo, points: r.points, awarded: awards.get(r.id) || 0, me: r.id === req.user.id }));
   }
@@ -1072,8 +1099,9 @@ app.get('/api/blind', requireAuth, wrap(async (req, res) => {
 
 app.post('/api/blind/answer', requireAuth, wrap(async (req, res) => {
   if (!BLIND) return res.status(404).json({ error: 'Pas de blind test' });
-  if (!req.user.is_admin && req.user.location === 'away') return res.status(403).json({ error: 'Le blind test se joue sur place.' });
-  const st = blindState(await getOfficial());
+  const room = userRoom(req.user);
+  if (!req.user.is_admin && req.user.location === 'away' && !room) return res.status(403).json({ error: 'Le blind test se joue sur place.' });
+  const st = blindState(await getOfficial(), room);
   const T = BLINDS[st.test];
   const { questionId, answer } = req.body;
   let stored, isCorrect, points;
@@ -2107,7 +2135,7 @@ app.get('/api/official-results', requireAuth, wrap(async (req, res) => {
     top15: r.top15 || [], top5: r.top5 || [], classement_final: r.classement_final || [],
     miss_france: r.miss_france, current_step: r.current_step, updated_at: r.updated_at,
     app_open: Boolean(r.app_open),
-    blind: BLIND ? { test: blindState(r).test, phase: blindState(r).phase, index: blindState(r).index, total: BLINDS[blindState(r).test].songs.length } : null
+    blind: BLIND ? (st => ({ test: st.test, phase: st.phase, index: st.index, total: BLINDS[st.test].songs.length }))(blindState(r, userRoom(req.user))) : null
   });
 }));
 
@@ -2215,17 +2243,20 @@ admin.use(requireAuth, requireAdmin);
 admin.get('/candidates', (req, res) => res.json(candidates));
 
 // Télécommande du blind test
-const adminBlindView = async () => {
-  const st = blindState(await getOfficial());
+const adminBlindView = async (room = '') => {
+  const st = blindState(await getOfficial(), room);
   const T = BLINDS[st.test];
   const song = T.songs[st.index];
   const next = T.songs[st.index + 1];
   const qid = st.phase === 'theme' ? blindThemeId(T) : song?.id;
-  const [{ n }] = qid ? await sql`select count(*) as n from blind_answers a join users u on u.id = a.user_id where a.question_id = ${qid} and not u.is_admin` : [{ n: 0 }];
-  const [{ players }] = await sql`select count(*) as players from users where not is_admin and location is distinct from 'away'`;
+  const [{ n }] = qid ? await sql`select count(*) as n from blind_answers a join users u on u.id = a.user_id where a.question_id = ${qid} and not u.is_admin and (case when u.community in ${sql(ROOM_IDS)} then u.community else '' end) = ${room} and lower(u.pseudo::text) <> ${roomHost(room)}` : [{ n: 0 }];
+  const [{ players }] = room
+    ? await sql`select count(*) as players from users where not is_admin and community = ${room} and lower(pseudo::text) <> ${roomHost(room)}`
+    : await sql`select count(*) as players from users where not is_admin and location is distinct from 'away'`;
   const brief = (x) => (x ? { title: x.title, artist: x.artist, ask: x.ask, cue: x.cue, points: blindSongBase(T, x), phrase: x.phrase ? x.link : null } : null);
   return {
     enabled: true, phase: st.phase, index: st.index, total: T.songs.length,
+    room: roomInfo(room),
     test: st.test, name: blindName(st.test),
     tests: BLINDS.map((t, i) => ({ name: blindName(i), songs: t.songs.length, done: st.done.includes(i) })),
     current: brief(song), next: brief(next), answered: n, players,
@@ -2235,12 +2266,13 @@ const adminBlindView = async () => {
 
 admin.get('/blind', wrap(async (req, res) => res.json(BLIND ? await adminBlindView() : { enabled: false })));
 
-admin.post('/blind', wrap(async (req, res) => {
+// Une action de télécommande : sur la salle principale (l'admin) ou sur la salle d'une communauté (son hôte)
+async function blindRemoteAct(room, body, res) {
   if (!BLIND) return res.status(404).json({ error: 'Pas de blind test' });
-  const st = blindState(await getOfficial());
+  const st = blindState(await getOfficial(), room);
   const T = BLINDS[st.test];
   const last = st.index >= T.songs.length - 1;
-  const action = req.body.action;
+  const action = body.action;
   const keep = { test: st.test, done: st.done };
   let next = null;
   if (action === 'next' && (st.phase === 'idle' || st.phase === 'revealed')) {
@@ -2257,21 +2289,27 @@ admin.post('/blind', wrap(async (req, res) => {
     next = { test: st.test, phase: 'idle', index: -1, done: st.done.filter(i => i !== st.test) };
   } else if (action === 'select' && (st.phase === 'idle' || st.phase === 'done')) {
     // Passer à un autre blind test (entre deux manches seulement)
-    const i = Number(req.body.test);
+    const i = Number(body.test);
     if (Number.isInteger(i) && BLINDS[i]) {
       const finished = st.done.includes(i);
       next = { test: i, phase: finished ? 'done' : 'idle', index: finished ? BLINDS[i].songs.length - 1 : -1, done: st.done };
     }
   }
   if (!next) return res.status(409).json({ error: "Action impossible à cette étape (l'écran n'était peut-être plus à jour)." });
-  if (action === 'reset') await sql`delete from blind_answers where question_id in ${sql(blindIds(T))}`;
+  if (action === 'reset') await sql`delete from blind_answers where question_id in ${sql(blindIds(T))}
+    and user_id in (select u.id from users u where (case when u.community in ${sql(ROOM_IDS)} then u.community else '' end) = ${room})`;
   // Le chrono part à l'heure de la base, la même horloge que celle qui date les réponses
   if (next.phase === 'open') { const [{ t }] = await sql`select (extract(epoch from now()) * 1000)::float8 as t`; next.openedAt = Math.round(Number(t)); }
-  if (next.phase === 'revealed' && T.fastest) await blindAwardFastest(T, T.songs[st.index]);
-  await sql`update official_results set blind = ${sql.json(next)} where id = 1`;
+  if (next.phase === 'revealed' && T.fastest) await blindAwardFastest(T, T.songs[st.index], room);
+  await saveBlindState(room, next);
   if (next.phase === 'done' || action === 'reset') await recalculateBlindPoints();
-  res.json(await adminBlindView());
-}));
+  res.json(await adminBlindView(room));
+}
+admin.post('/blind', wrap((req, res) => blindRemoteAct('', req.body, res)));
+// La même télécommande pour l'hôte d'une communauté, sur sa salle seulement
+const requireBlindHost = (req, res, next) => (isRoomHost(req.user) ? next() : res.status(403).json({ error: "Réservé à la personne qui anime le blind test de ta communauté." }));
+app.get('/api/blind/host', requireAuth, requireBlindHost, wrap(async (req, res) => res.json(BLIND ? await adminBlindView(userRoom(req.user)) : { enabled: false })));
+app.post('/api/blind/host', requireAuth, requireBlindHost, wrap((req, res) => blindRemoteAct(userRoom(req.user), req.body, res)));
 
 // Télécommande de Miss Karaoké
 const adminKaraokeView = async () => {
@@ -2511,7 +2549,7 @@ async function resetGames(games) {
       if (g === 'costume') { await tx`delete from costume_votes`; await tx`update scores set defis_score = 0`; }
       if (g === 'blind') {
         await tx`delete from blind_answers`;
-        await tx`update official_results set blind = ${tx.json({ test: 0, phase: 'idle', index: -1, done: [] })} where id = 1`;
+        await tx`update official_results set blind = ${tx.json({ test: 0, phase: 'idle', index: -1, done: [] })}, blind_rooms = ${tx.json({})} where id = 1`;
         await tx`update scores set blind_points = 0, blind_score = 0`;
       }
       if (g === 'karaoke') { await tx`delete from karaoke_rounds`; await tx`update scores set karaoke_points = 0`; }
@@ -2569,7 +2607,7 @@ admin.post('/users/:id/reset', wrap(async (req, res) => {
   });
   await recalculateCultureGPoints();
   await recalculateCostumePoints();
-  if (BLIND && blindState(await getOfficial()).done.length) await recalculateBlindPoints();
+  if (BLIND && blindAnyDone(await getOfficial())) await recalculateBlindPoints();
   await recalculateKaraokePoints();
   if (PIQUE) await piqueAfterChange();
   if (TORTILLA) await recalculateTortillaPoints();
@@ -2793,7 +2831,7 @@ admin.delete('/users/:id', wrap(async (req, res) => {
   await sql`delete from sessions where (sess->>'userId')::bigint = ${id}`;
   await recalculateCultureGPoints();
   await recalculateCostumePoints();
-  if (BLIND && blindState(await getOfficial()).done.length) await recalculateBlindPoints();
+  if (BLIND && blindAnyDone(await getOfficial())) await recalculateBlindPoints();
   await recalculateKaraokePoints();
   if (PIQUE) await piqueAfterChange();
   if (TORTILLA) await recalculateTortillaPoints();
@@ -2889,7 +2927,7 @@ admin.post('/reset-all-data', wrap(async (req, res) => {
     await tx`delete from karaoke_rounds`;
     await tx`delete from duels`;
     await tx`delete from team_events`;
-    await tx`update official_results set blind = ${tx.json({ test: 0, phase: 'idle', index: -1, done: [] })} where id = 1`;
+    await tx`update official_results set blind = ${tx.json({ test: 0, phase: 'idle', index: -1, done: [] })}, blind_rooms = ${tx.json({})} where id = 1`;
     await tx`update official_results set top15 = null, top5 = null, classement_final = null, miss_france = null,
       current_step = 0, updated_at = now() where id = 1`;
     await tx`delete from sessions where sid <> ${req.sessionID}`;

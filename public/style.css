@@ -1134,7 +1134,7 @@ a:hover { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .p4-cell.drop::after, .p4-cell.win::after { animation: none; } }
 
 /* Joueur à distance : les jeux sur place (blind test, karaoké, Ça pique, tortilla) n'apparaissent nulle part */
-body.is-away [data-onsite], body.is-away [data-lb="blind"], body.is-away [data-lb="karaoke"], body.is-away [data-lb="pique"], body.is-away [data-lb="tortilla"] { display: none !important; }
+body.is-away [data-onsite]:not([data-room]), body.is-away:not(.has-room) [data-onsite][data-room], body.is-away:not(.has-room) [data-lb="blind"], body.is-away [data-lb="karaoke"], body.is-away [data-lb="pique"], body.is-away [data-lb="tortilla"] { display: none !important; }
 
 /* Récapitulatif des coups de cœur : bouton Modifier */
 #photo-edit { margin: 12px 0 16px; }

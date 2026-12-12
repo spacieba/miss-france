@@ -301,10 +301,12 @@ document.addEventListener('app:ready', () => {
 
 const BLIND_ASK_ADMIN = { title: 'on demande le titre', artist: 'on demande l\'artiste' };
 
+// La télécommande parle à la salle principale (admin) ou à la salle de sa communauté (hôte)
+const blindRemoteUrl = () => (App.user.isAdmin ? '/api/admin/blind' : '/api/blind/host');
 async function renderAdminBlind(data) {
     const boxes = [...document.querySelectorAll('[data-blind-remote]')];
     if (!boxes.length) return;
-    const d = data || await api('/api/admin/blind');
+    const d = data || await api(blindRemoteUrl());
     Admin.blind = d;
     if (!d.enabled) { boxes.forEach(b => { b.innerHTML = ''; }); return; }
     const song = (x) => (x ? `<p class="blind-admin-song"><span class="serif">${escapeHtml(x.title)}</span><span>${escapeHtml(x.artist)} · ${BLIND_ASK_ADMIN[x.ask] || ''}${x.points > 1 ? ` · ${x.points} points` : ''}</span><span class="small muted">Passage : ${escapeHtml(x.cue || '')}</span>${x.phrase ? `<span class="small muted">Bonus phrase : ${escapeHtml(x.phrase)}</span>` : ''}</p>` : '');
@@ -341,7 +343,7 @@ async function renderAdminBlind(data) {
     const reset = d.phase === 'idle' ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-blind-act="reset" style="margin-top: 12px;">Recommencer ce blind test à zéro</button>';
     boxes.forEach(box => {
         const inRubric = box.id === 'blind-remote';
-        box.innerHTML = `${status}<h3>${inRubric ? 'La <em>télécommande</em>' : 'Le <em>blind test</em>'}</h3>${body}
+        box.innerHTML = `${status}<h3>${inRubric ? 'La <em>télécommande</em>' : 'Le <em>blind test</em>'}${d.room ? ` · ${escapeHtml(d.room.name)}` : ''}</h3>${body}
             ${inRubric ? '' : '<button type="button" class="btn-link" data-go="blind" style="margin-top: 12px; display: block;">Piloter depuis la rubrique, avec l\'écran des joueurs</button>'}
             ${reset}`;
     });
@@ -356,7 +358,7 @@ document.addEventListener('app:ready', () => {
         if (action === 'reset' && !confirm('Recommencer ce blind test à zéro ?\n\nSes réponses et ses points seront effacés. Les autres blind tests ne sont pas touchés.')) return;
         b.disabled = true;
         try {
-            await renderAdminBlind(await api('/api/admin/blind', { method: 'POST', body: { action, test: b.dataset.blindTest === undefined ? undefined : Number(b.dataset.blindTest) } }));
+            await renderAdminBlind(await api(blindRemoteUrl(), { method: 'POST', body: { action, test: b.dataset.blindTest === undefined ? undefined : Number(b.dataset.blindTest) } }));
             // Dans la rubrique, l'écran des joueurs affiché juste en dessous suit tout de suite
             if (App.current === 'blind' && typeof refreshBlind === 'function') refreshBlind({ force: true }).catch(() => {});
         } catch (err) {
@@ -366,9 +368,9 @@ document.addEventListener('app:ready', () => {
     });
     // Compteur de réponses en direct pendant qu'une question est ouverte
     setInterval(() => {
-        if (!App.user.isAdmin || (App.current !== 'admin' && App.current !== 'blind') || document.visibilityState !== 'visible' || !Admin.blind) return;
+        if (!(App.user.isAdmin || App.user.blindHost) || (App.current !== 'admin' && App.current !== 'blind') || document.visibilityState !== 'visible' || !Admin.blind) return;
         if (Admin.blind.phase !== 'open' && Admin.blind.phase !== 'theme') return;
-        api('/api/admin/blind').then(d => {
+        api(blindRemoteUrl()).then(d => {
             if (d.phase !== Admin.blind.phase || d.index !== Admin.blind.index || d.test !== Admin.blind.test) return renderAdminBlind(d);
             Admin.blind = d;
             document.querySelectorAll('.admin-blind-count').forEach(el => { el.textContent = `${d.answered} réponse${d.answered > 1 ? 's' : ''} sur ${d.players} joueur${d.players > 1 ? 's' : ''}`; });

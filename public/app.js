@@ -224,7 +224,7 @@ function markLocked() {
 function go(section, { push = true } = {}) {
     if (!$(section)) section = 'une';
     if (section === 'admin' && !App.user?.isAdmin) section = 'une';
-    if (isAway() && ONSITE_SECTIONS.includes(section)) section = 'une';
+    if (offLimits(section)) section = 'une';
     if (isLocked(section)) {
         toast(section === 'pronostics' && App.edition.pronosOpenAt ? `Les pronostics ${opensText(section).replace('Ouvre', 'ouvrent')}. En attendant, découvre les candidates !` : 'Ça ouvre à la fin du compte à rebours. En attendant, découvre les candidates !');
         if (App.started) return;
@@ -353,7 +353,7 @@ async function loadUne() {
         { go: 'candidates', title: 'Les candidates', sub: `${App.candidates.length} portraits : photos et biographies`, pts: null },
         { go: 'pronostics', title: 'Les pronostics', sub: step >= 1 ? 'Résultats en cours' : photoOpen() ? `Pré-sélection ouverte${pronos?.photo_picks?.length ? ` · ${pronos.photo_picks.length}/${App.edition.photoProno.picks} coups de cœur` : ''}` : (top15Count ? `Top ${SEMI()} : ${top15Count}/${SEMI()}${pronos.prono_or ? ' · prono d\'or choisi' : ''}` : 'Pas encore commencé'), pts: s.pronostics_score },
         { go: 'culture-g', title: 'La Culture G', sub: cg.totalAnswers ? `${cg.totalAnswers}/${cg.totalQuestions} réponses` : 'Le vrai test des candidates', pts: s.culture_g_score },
-        ...(isAway() ? [] : [{ go: 'blind', title: 'Le blind test', sub: `En direct, à ${placeName()}`, pts: s.blind_points }]),
+        ...(isAway() && !blindRoom() ? [] : [{ go: 'blind', title: 'Le blind test', sub: blindRoom() ? `En direct, avec ${blindRoom().name}${blindRoom().host ? ` · animé par ${blindRoom().host}` : ''}` : `En direct, à ${placeName()}`, pts: s.blind_points }]),
         ...(isAway() ? [] : [{ go: 'karaoke', title: 'Miss Karaoké', sub: `On chante, le public note · à ${placeName()}`, pts: s.karaoke_points }]),
         ...(isAway() || !App.edition.pique ? [] : [{ go: 'pique', title: App.edition.pique.name, sub: `${App.edition.pique.count} sauces de plus en plus fortes · tout le monde joue à chaque alerte`, pts: s.pique_points }]),
         ...(isAway() || !App.edition.tortilla ? [] : [{ go: 'tortilla', title: App.edition.tortilla.name, sub: `Duels tirés au sort · ${App.edition.tortilla.points} pts la victoire`, pts: s.tortilla_points }]),
@@ -540,16 +540,20 @@ const isAway = () => Boolean(App.user) && !App.user.isAdmin && App.user.location
 // Les jeux qui se jouent sur place n'existent pas pour un joueur à distance : ni rubrique, ni bandeau,
 // ni onglet du palmarès, ni ligne du règlement (tout ce qui porte `data-onsite` est masqué par la feuille de style).
 const ONSITE_SECTIONS = ['blind', 'karaoke', 'pique', 'tortilla'];
+// Exception : une communauté à distance peut avoir sa salle de blind test (App.user.room, donné par le serveur)
+const blindRoom = () => (App.user && App.user.room ? (App.edition.blindRooms || []).find(r => r.id === App.user.room) || null : null);
+const offLimits = (section) => isAway() && ONSITE_SECTIONS.includes(section) && !(section === 'blind' && blindRoom());
 function syncAway() {
     const away = isAway();
     document.body.classList.toggle('is-away', away);
+    document.body.classList.toggle('has-room', Boolean(blindRoom()));
     const e = App.edition || {};
     const semi = Number(e.semiFinalists) || 15;
     // À distance : sans les deux blind tests (30), le karaoké (15) ni les sauces
-    const max = semi * 5 + 280 + (e.photoProno ? e.photoProno.maxPoints : 0) + (e.pique ? e.pique.maxPoints : 0) + 0 - (away ? 45 + (e.pique ? e.pique.maxPoints : 0) : 0);
+    const max = semi * 5 + 280 + (e.photoProno ? e.photoProno.maxPoints : 0) + (e.pique ? e.pique.maxPoints : 0) + 0 - (away ? (blindRoom() ? 15 : 45) + (e.pique ? e.pique.maxPoints : 0) : 0);
     document.querySelectorAll('.rules-max').forEach(el => { el.textContent = max; });
     $('rules-max-label').textContent = e.tortilla && !away ? 'Maximum possible, hors duels de tortilla' : 'Maximum possible';
-    if (away && ONSITE_SECTIONS.includes(App.current)) go('une');
+    if (offLimits(App.current)) go('une');
 }
 
 // Communautés de l'édition (editions/2027.js) et celle du joueur

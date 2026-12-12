@@ -419,8 +419,8 @@ module.exports = {
     communities: [
       { key: 'jarrie', name: 'Jarrie', location: 'home', blurb: 'Sur place, avec le comité : toutes les épreuves',
         games: ['pronostics', 'culture', 'costume', 'blind', 'karaoke', 'pique', 'tortilla', 'mini'] },
-      { key: 'pivois', name: 'Pivois', location: 'away', blurb: 'À distance : pronostics, Culture G et costume',
-        games: ['pronostics', 'culture', 'costume'] },
+      { key: 'pivois', name: 'Pivois', location: 'away', blurb: 'À distance : pronostics, Culture G, costume et blind test de leur côté',
+        games: ['pronostics', 'culture', 'costume', 'blind'] },
       { key: 'bouillac_leroyer', name: 'Bouillac / Leroyer', location: 'away', blurb: 'À distance : pronostics et Culture G',
         games: ['pronostics', 'culture'] }
     ]
@@ -447,6 +447,9 @@ module.exports = {
   candidates,
   quizQuestions,
   cultureGQuestions,
+  // Une communauté à distance joue les mêmes blind tests de son côté (id = clé de la communauté) : son hôte (pseudo)
+  // a la télécommande, ses membres jouent ensemble. Réponses, chrono et podium sont à part de la salle principale.
+  blindRooms: [{ id: 'pivois', name: 'Pivois', host: 'Lucie' }],
   blindTests: [blindTest, blindTest2],  // joués l'un après l'autre, chacun avec son podium
   pique,
   tortilla,
