@@ -411,7 +411,20 @@ module.exports = {
   // Lieu de la soirée : chaque joueur indique s'il regarde l'élection sur place (« home ») ou ailleurs (« away »).
   // Les jeux en direct (blind test) sont réservés aux présents ; pronostics, Culture G et tenues sont ouverts à tous.
   // Pas d'équipes : chacun joue pour soi. (Ajouter `teams: [{ key, name, short, motto }, …]` ici les réactiverait.)
-  party: { place: 'Jarrie' },
+  party: {
+    place: 'Jarrie',
+    // Communautés : chaque joueur indique à laquelle il appartient. Chacune a ses propres classements,
+    // uniquement sur les épreuves qui lui sont ouvertes (`games`). Un 4e classement « Général » mélange tout le monde.
+    // `location` : 'home' = sur place (jeux en direct), 'away' = à distance.
+    communities: [
+      { key: 'jarrie', name: 'Jarrie', location: 'home', blurb: 'Sur place, avec le comité : toutes les épreuves',
+        games: ['pronostics', 'culture', 'costume', 'blind', 'karaoke', 'pique', 'tortilla', 'mini'] },
+      { key: 'pivois', name: 'Pivois', location: 'away', blurb: 'À distance : pronostics, Culture G et costume',
+        games: ['pronostics', 'culture', 'costume'] },
+      { key: 'bouillac_leroyer', name: 'Bouillac / Leroyer', location: 'away', blurb: 'À distance : pronostics et Culture G',
+        games: ['pronostics', 'culture'] }
+    ]
+  },
   // Thème de la soirée : affiché sur la page de couverture, la Une, le règlement et le concours de looks
   theme: {
     name: 'Chic & Poils',

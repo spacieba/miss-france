@@ -10,6 +10,7 @@ const sharp = require('sharp');
 const QRCode = require('qrcode');
 const webpush = require('web-push'); // v3 (CommonJS) : la v4 est en ESM et plante sur Vercel
 const sql = require('./db');
+const { buildStandings } = require('./communities');
 
 // ============================================
 // ÉDITION (contenu : candidates, quiz, Culture G)
@@ -75,6 +76,9 @@ async function init() {
     }
     console.log(`🔐 Compte admin synchronisé : ${a.pseudo}`);
   }
+  // Les comptes sur place (dont l'organisateur) appartiennent à la communauté du lieu de la soirée
+  const homeCommunity = (edition.party?.communities || []).find(c => c.location === 'home');
+  if (homeCommunity) await sql`update users set community = ${homeCommunity.key} where location = 'home' and community is null`;
 }
 
 let readyPromise = null;
@@ -238,7 +242,7 @@ const pronosEarly = (req) => Boolean(PRONOS_OPEN_AT) && Date.now() >= PRONOS_OPE
 const requireAuth = async (req, res, next) => {
   try {
     if (!req.session.userId) return res.status(401).json({ error: 'Non authentifié' });
-    const [user] = await sql`select id, pseudo::text as pseudo, is_admin, location, team from users where id = ${req.session.userId}`;
+    const [user] = await sql`select id, pseudo::text as pseudo, is_admin, location, community, team from users where id = ${req.session.userId}`;
     if (!user) return res.status(401).json({ error: 'Non authentifié' });
     if (!user.is_admin && !PREVIEW_ROUTES.has(`${req.method} ${req.baseUrl}${req.path}`) && !pronosEarly(req) && !await isAppOpen()) {
       return res.status(403).json({ error: CLOSED_MESSAGE });
@@ -315,7 +319,7 @@ const photoUrl = (userId, version) => (version ? `/api/photos/${userId}?v=${vers
 
 const SCORING = { top15: 5, bonusTop15: 10, top5: 8, bonusTop5: 20, finalPosition: 8, pronoOr: 80 };
 
-const recomputeTotals = (tx) => tx`update scores set total_score = culture_g_score + pronostics_score + defis_score + blind_points + karaoke_points + pique_points + tortilla_points + mini_points`;
+const recomputeTotals = (tx) => tx`update scores set total_score = culture_g_score + pronostics_score + defis_score + blind_points + karaoke_points + pique_points + tortilla_points`; // les mini-jeux ont leur propre classement, hors total
 
 const bonusTop5Won = (prono, official) => Boolean(prono.bonus_top5)
   && (official.top15 || []).includes(prono.bonus_top5) && !(official.top5 || []).includes(prono.bonus_top5);
@@ -397,6 +401,7 @@ app.get('/api/edition', wrap(async (req, res) => {
     open: await isAppOpen(),
     build: (process.env.VERCEL_GIT_COMMIT_SHA || 'local').slice(0, 12),
     place: edition.party?.place || null,
+    communities: COMMUNITIES.map(c => ({ key: c.key, name: c.name, location: c.location, blurb: c.blurb || '', games: c.games })),
     teams: TEAMS,
     theme: edition.theme || null,
     pique: PIQUE ? { name: PIQUE.name || 'Ça pique', count: PEPPERS.length, maxPoints: PIQUE_MAX } : null,
@@ -435,9 +440,27 @@ const PARTY_CODE = String(process.env.PARTY_CODE || '').trim().toUpperCase();
 if (!PARTY_CODE) console.warn('⚠️  PARTY_CODE non défini : les joueurs ne peuvent pas se connecter.');
 const NO_PASSWORD = '!'; // les joueurs n'ont pas de mot de passe (valeur qu'aucun hash bcrypt ne peut égaler)
 
-const findUser = async (p) => (await sql`select id, pseudo::text as pseudo, password, is_admin, location, team from users where pseudo = ${p}`)[0];
+const findUser = async (p) => (await sql`select id, pseudo::text as pseudo, password, is_admin, location, community, team from users where pseudo = ${p}`)[0];
 // Où le joueur regarde l'élection : 'home' (sur place, chez l'organisateur) ou 'away' (ailleurs)
 const cleanLocation = (v) => (v === 'home' || v === 'away' ? v : null);
+
+// Communautés (edition.party.communities) : chacune a son lieu (sur place / à distance) et ses épreuves (`games`)
+const COMMUNITIES = edition.party?.communities || [];
+const communityOf = (key) => COMMUNITIES.find(c => c.key === key) || null;
+const cleanCommunity = (v) => (communityOf(v) ? v : null);
+// Réponse « où / avec qui » d'un joueur : la communauté donne le lieu ; un ancien écran n'envoie que le lieu
+function resolvePlace(body) {
+  const community = cleanCommunity(body?.community);
+  if (community) return { community, location: communityOf(community).location };
+  const location = cleanLocation(body?.location);
+  const home = location === 'home' ? COMMUNITIES.find(c => c.location === 'home') : null;
+  return { community: home ? home.key : null, location };
+}
+// Concours de costume : fermé aux communautés qui n'ont pas cette épreuve (l'organisateur y a toujours accès)
+const NO_COSTUME = COMMUNITIES.filter(c => !c.games.includes('costume')).map(c => c.key);
+const inCostume = (r) => !NO_COSTUME.includes(r.community);
+const costumeAllowed = (u) => Boolean(u.is_admin) || !NO_COSTUME.includes(u.community);
+const costumeClosed = (res) => res.status(403).json({ error: "Le concours de costume n'est pas ouvert à ta communauté." });
 
 // Équipes : réservées aux joueurs sur place, tirées au hasard en gardant des effectifs égaux
 const TEAMS = edition.party?.teams || [];
@@ -465,7 +488,7 @@ app.post('/api/login', authLimiter, wrap(async (req, res) => {
   if (!code.trim()) return res.status(400).json({ error: 'Mot de passe requis' });
   const p = cleanPseudo(req.body.pseudo);
 
-  const location = cleanLocation(req.body.location);
+  const place = resolvePlace(req.body);
   let user = await findUser(p);
   let created = false;
   if (user?.is_admin) {
@@ -479,7 +502,7 @@ app.post('/api/login', authLimiter, wrap(async (req, res) => {
       if (/^admin/i.test(p)) return res.status(400).json({ error: 'Ce pseudo est réservé' });
       try {
         user = await sql.begin(async tx => {
-          const [u] = await tx`insert into users (pseudo, password, location) values (${p}, ${NO_PASSWORD}, ${location}) returning id, pseudo::text as pseudo, is_admin, location`;
+          const [u] = await tx`insert into users (pseudo, password, location, community) values (${p}, ${NO_PASSWORD}, ${place.location}, ${place.community}) returning id, pseudo::text as pseudo, is_admin, location, community`;
           await tx`insert into scores (user_id) values (${u.id})`;
           return u;
         });
@@ -492,30 +515,36 @@ app.post('/api/login', authLimiter, wrap(async (req, res) => {
     }
   }
 
-  // Un joueur qui se reconnecte peut changer de lieu
-  if (!user.is_admin && location && user.location !== location) {
-    await sql`update users set location = ${location} where id = ${user.id}`;
-    user.location = location;
+  // Un joueur qui se reconnecte peut changer de communauté (et donc de lieu)
+  if (!user.is_admin && (place.location || place.community)) {
+    const location = place.location ?? user.location ?? null;
+    let community = place.community ?? user.community ?? null;
+    // Ancien écran (lieu seul) : on n'invente pas de communauté, on retire celle qui ne correspond plus au lieu
+    if (!place.community && community && communityOf(community)?.location !== location) community = null;
+    if (location !== (user.location ?? null) || community !== (user.community ?? null)) {
+      await sql`update users set location = ${location}, community = ${community} where id = ${user.id}`;
+      user.location = location; user.community = community;
+    }
   }
   if (!user.is_admin) user.team = await syncTeam(user.id, user.location, user.team);
   await startSession(req, user.id);
-  res.json({ success: true, userId: user.id, pseudo: user.pseudo, isAdmin: user.is_admin, created, location: user.location || null, open: await isAppOpen() });
+  res.json({ success: true, userId: user.id, pseudo: user.pseudo, isAdmin: user.is_admin, created, location: user.location || null, community: user.community || null, open: await isAppOpen() });
 }));
 
 app.post('/api/me/location', requireAuth, wrap(async (req, res) => {
-  const location = cleanLocation(req.body.location);
+  const { location, community } = resolvePlace(req.body);
   if (!location) return res.status(400).json({ error: 'Choix invalide' });
-  await sql`update users set location = ${location} where id = ${req.user.id}`;
+  await sql`update users set location = ${location}, community = ${community} where id = ${req.user.id}`;
   const team = req.user.is_admin ? null : await syncTeam(req.user.id, location, req.user.team);
-  res.json({ success: true, location, team });
+  res.json({ success: true, location, community, team });
 }));
 
 app.get('/api/session', wrap(async (req, res) => {
   const open = await isAppOpen();
   if (!req.session.userId) return res.json({ loggedIn: false, open });
-  const [user] = await sql`select pseudo::text as pseudo, is_admin, location from users where id = ${req.session.userId}`;
+  const [user] = await sql`select pseudo::text as pseudo, is_admin, location, community from users where id = ${req.session.userId}`;
   if (!user) return res.json({ loggedIn: false, open });
-  res.json({ loggedIn: true, pseudo: user.pseudo, isAdmin: user.is_admin, location: user.location || null, open });
+  res.json({ loggedIn: true, pseudo: user.pseudo, isAdmin: user.is_admin, location: user.location || null, community: user.community || null, open });
 }));
 
 app.post('/api/logout', (req, res) => {
@@ -532,7 +561,7 @@ app.get('/api/me', requireAuth, wrap(async (req, res) => {
   }
   const [score] = await sql`select * from scores where user_id = ${req.user.id}`;
   res.json({
-    user: { id: req.user.id, pseudo: req.user.pseudo, is_admin: req.user.is_admin ? 1 : 0, isAdmin: req.user.is_admin, location: req.user.location || null, team: req.user.team || null, avatar: null },
+    user: { id: req.user.id, pseudo: req.user.pseudo, is_admin: req.user.is_admin ? 1 : 0, isAdmin: req.user.is_admin, location: req.user.location || null, community: req.user.community || null, team: req.user.team || null, avatar: null },
     partyCode: PARTY_CODE || null,
     score
   });
@@ -796,13 +825,14 @@ app.get('/api/photos/:userId', requireAuth, wrap(async (req, res) => {
 
 app.get('/api/costume/players', requireAuth, wrap(async (req, res) => {
   const rows = await sql`
-    select u.id, u.pseudo::text as pseudo, case when u.costume_photo_public then p.version end as version
+    select u.id, u.pseudo::text as pseudo, u.community, case when u.costume_photo_public then p.version end as version
     from users u left join costume_photos p on p.user_id = u.id order by u.pseudo`;
-  res.json(rows.map(r => ({ id: r.id, pseudo: r.pseudo, costume_photo: photoUrl(r.id, r.version) })));
+  res.json(rows.filter(inCostume).map(r => ({ id: r.id, pseudo: r.pseudo, costume_photo: photoUrl(r.id, r.version) })));
 }));
 
 app.get('/api/costume/players-for-vote', requireAuth, wrap(async (req, res) => {
-  res.json(await sql`select id, pseudo::text as pseudo from users where id <> ${req.user.id} order by pseudo`);
+  const others = await sql`select id, pseudo::text as pseudo, community from users where id <> ${req.user.id} order by pseudo`;
+  res.json(others.filter(inCostume).map(({ id, pseudo }) => ({ id, pseudo })));
 }));
 
 app.get('/api/costume/my-photo', requireAuth, wrap(async (req, res) => {
@@ -811,6 +841,7 @@ app.get('/api/costume/my-photo', requireAuth, wrap(async (req, res) => {
 }));
 
 app.post('/api/costume/upload-photo', requireAuth, uploadLimiter, upload.single('photo'), wrap(async (req, res) => {
+  if (!costumeAllowed(req.user)) return costumeClosed(res);
   if (!req.file) return res.status(400).json({ error: 'Aucune photo fournie' });
   let data;
   try {
@@ -840,6 +871,7 @@ app.delete('/api/costume/delete-photo', requireAuth, wrap(async (req, res) => {
 }));
 
 app.post('/api/costume/toggle-public', requireAuth, wrap(async (req, res) => {
+  if (!costumeAllowed(req.user)) return costumeClosed(res);
   const [r] = await sql`select u.costume_photo_public, p.version from users u left join costume_photos p on p.user_id = u.id where u.id = ${req.user.id}`;
   if (!r?.version) return res.status(400).json({ error: 'Tu dois d\'abord uploader une photo' });
   const isPublic = !r.costume_photo_public;
@@ -856,11 +888,13 @@ app.get('/api/costume/my-vote', requireAuth, wrap(async (req, res) => {
 }));
 
 app.post('/api/costume/vote', requireAuth, wrap(async (req, res) => {
+  if (!costumeAllowed(req.user)) return costumeClosed(res);
   const votedForId = Number(req.body.votedForId);
   if (!Number.isInteger(votedForId)) return res.status(400).json({ error: 'Sélectionne un joueur' });
   if (votedForId === req.user.id) return res.status(400).json({ error: 'Tu ne peux pas voter pour toi-même !' });
-  const [target] = await sql`select id, pseudo::text as pseudo from users where id = ${votedForId}`;
+  const [target] = await sql`select id, pseudo::text as pseudo, is_admin, community from users where id = ${votedForId}`;
   if (!target) return res.status(404).json({ error: 'Joueur non trouvé' });
+  if (!costumeAllowed(target)) return res.status(400).json({ error: "Ce joueur ne participe pas au concours de costume." });
 
   // Retoucher un look déjà choisi retire le coup de cœur
   const removed = await sql`delete from costume_votes where voter_id = ${req.user.id} and voted_for = ${votedForId} returning voter_id`;
@@ -879,11 +913,11 @@ app.post('/api/costume/vote', requireAuth, wrap(async (req, res) => {
 
 app.get('/api/costume/results', requireAuth, wrap(async (req, res) => {
   const results = await sql`
-    select u.id, u.pseudo::text as pseudo, count(cv.voter_id) as votes
+    select u.id, u.pseudo::text as pseudo, u.community, count(cv.voter_id) as votes
     from users u left join costume_votes cv on u.id = cv.voted_for
     group by u.id order by votes desc, u.pseudo asc`;
   const [{ c }] = await sql`select count(*) as c from costume_votes`;
-  res.json({ results, totalVotes: c });
+  res.json({ results: results.filter(inCostume).map(({ community, ...r }) => r), totalVotes: c });
 }));
 
 // ============================================
@@ -2051,9 +2085,20 @@ app.post('/api/mini/geo/answer', requireAuth, wrap(async (req, res) => {
 
 app.get('/api/leaderboard', requireAuth, wrap(async (req, res) => {
   res.json(await sql`
-    select u.pseudo::text as pseudo, u.location, u.team, s.user_id, s.culture_g_score, s.pronostics_score, s.defis_score, s.blind_points, s.karaoke_points, s.pique_points, s.tortilla_points, s.mini_points, s.total_score
+    select u.pseudo::text as pseudo, u.location, u.community, u.team, s.user_id, s.culture_g_score, s.pronostics_score, s.defis_score, s.blind_points, s.karaoke_points, s.pique_points, s.tortilla_points, s.mini_points, s.total_score
     from scores s join users u on s.user_id = u.id
     order by s.total_score desc, u.pseudo asc`);
+}));
+
+// Classements par communauté + classement général (tout le monde mélangé) : voir src/communities.js
+app.get('/api/communities', requireAuth, wrap(async (req, res) => {
+  const rows = await sql`
+    select u.id, u.pseudo::text as pseudo, u.community,
+           s.pronostics_score, s.culture_g_score, s.culture_g_correct, s.defis_score, s.blind_points, s.karaoke_points, s.pique_points, s.tortilla_points, s.mini_points,
+           coalesce((select sum(c.points) from culture_g_answers c where c.user_id = u.id), 0) as culture_raw,
+           (select count(*) from costume_votes v where v.voted_for = u.id) as costume_votes
+    from users u join scores s on s.user_id = u.id`;
+  res.json(buildStandings(COMMUNITIES, rows));
 }));
 
 app.get('/api/official-results', requireAuth, wrap(async (req, res) => {
@@ -2566,9 +2611,37 @@ admin.get('/stats', wrap(async (req, res) => {
   res.json({ totalUsers: users, totalPronostics: pronos });
 }));
 
+// Statistiques avancées : tous les pronostics joueur par joueur et les votes du concours de costume.
+// Les décomptes par candidate et par étape sont calculés à l'écran (public/admin.js), rafraîchis en direct.
+admin.get('/advanced-stats', wrap(async (req, res) => {
+  const official = await getOfficial();
+  const players = await sql`
+    select u.id, u.pseudo::text as pseudo, u.community, u.is_admin, s.pronostics_score,
+           p.photo_picks, p.top15, p.bonus_top15, p.prono_or, p.top5, p.bonus_top5, p.classement_final, p.submitted_at
+    from users u left join scores s on s.user_id = u.id left join pronostics p on p.user_id = u.id
+    order by u.pseudo`;
+  const votes = await sql`
+    select a.pseudo::text as voter, b.pseudo::text as voted_for
+    from costume_votes cv join users a on a.id = cv.voter_id join users b on b.id = cv.voted_for
+    order by cv.voted_at`;
+  res.json({
+    at: Date.now(),
+    step: official.current_step || 0,
+    semi: SEMI,
+    photo: Boolean(PHOTO),
+    official: { top15: official.top15 || [], top5: official.top5 || [], classement_final: official.classement_final || [] },
+    players: players.map(p => ({
+      id: p.id, pseudo: p.pseudo, community: p.community || null, isAdmin: Boolean(p.is_admin), score: Number(p.pronostics_score) || 0,
+      photo_picks: p.photo_picks || [], top15: p.top15 || [], bonus_top15: p.bonus_top15 || null, prono_or: p.prono_or || null,
+      top5: p.top5 || [], bonus_top5: p.bonus_top5 || null, classement_final: p.classement_final || [], submitted_at: p.submitted_at || null
+    })),
+    costumeVotes: votes
+  });
+}));
+
 admin.get('/users', wrap(async (req, res) => {
   const rows = await sql`
-    select u.id, u.pseudo::text as pseudo, u.is_admin, u.location, u.team, u.costume_photo_public, p.version,
+    select u.id, u.pseudo::text as pseudo, u.is_admin, u.location, u.community, u.team, u.costume_photo_public, p.version,
            s.total_score, s.pronostics_score, s.culture_g_score, s.defis_score
     from users u left join scores s on u.id = s.user_id left join costume_photos p on p.user_id = u.id
     order by u.pseudo`;
@@ -2676,10 +2749,24 @@ admin.delete('/team-events/:id', wrap(async (req, res) => {
 admin.put('/users/:id/location', wrap(async (req, res) => {
   const location = cleanLocation(req.body.location);
   if (!location) return res.status(400).json({ error: 'Choix invalide' });
-  const [target] = await sql`update users set location = ${location} where id = ${Number(req.params.id)} and not is_admin returning id, team`;
-  if (!target) return res.status(404).json({ error: 'Joueur non trouvé' });
+  const [cur] = await sql`select community from users where id = ${Number(req.params.id)} and not is_admin`;
+  if (!cur) return res.status(404).json({ error: 'Joueur non trouvé' });
+  // La communauté suit le lieu : on garde l'actuelle si elle y est, sinon celle du lieu de la soirée (ou aucune)
+  const community = communityOf(cur.community)?.location === location ? cur.community
+    : (location === 'home' ? COMMUNITIES.find(c => c.location === 'home')?.key ?? null : null);
+  const [target] = await sql`update users set location = ${location}, community = ${community} where id = ${Number(req.params.id)} and not is_admin returning id, team`;
   await syncTeam(target.id, location, target.team);
   res.json({ success: true, message: location === 'home' ? 'Joueur noté sur place.' : 'Joueur noté à distance.' });
+}));
+
+// Classer un joueur dans une communauté (le lieu suit)
+admin.put('/users/:id/community', wrap(async (req, res) => {
+  const c = communityOf(req.body.community);
+  if (!c) return res.status(400).json({ error: 'Communauté inconnue' });
+  const [target] = await sql`update users set community = ${c.key}, location = ${c.location} where id = ${Number(req.params.id)} and not is_admin returning id, team`;
+  if (!target) return res.status(404).json({ error: 'Joueur non trouvé' });
+  await syncTeam(target.id, c.location, target.team);
+  res.json({ success: true, message: `Joueur classé dans la communauté ${c.name}.` });
 }));
 
 admin.put('/users/:id', wrap(async (req, res) => {

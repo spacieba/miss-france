@@ -358,10 +358,10 @@ async function loadUne() {
         ...(isAway() || !App.edition.pique ? [] : [{ go: 'pique', title: App.edition.pique.name, sub: `${App.edition.pique.count} sauces de plus en plus fortes · tout le monde joue à chaque alerte`, pts: s.pique_points }]),
         ...(isAway() || !App.edition.tortilla ? [] : [{ go: 'tortilla', title: App.edition.tortilla.name, sub: `Duels tirés au sort · ${App.edition.tortilla.points} pts la victoire`, pts: s.tortilla_points }]),
         ...(!App.edition.mini ? [] : [
-            { go: 'p4', title: 'Puissance 4', sub: `Défie qui tu veux, même à distance · ${App.edition.mini.points} pts la victoire`, pts: miniPts('p4') },
+            { go: 'p4', title: 'Puissance 4', sub: `Défie qui tu veux, même à distance · classement à part, hors total`, pts: miniPts('p4') },
             { go: 'geo', title: 'Géo express', sub: 'Dix villes à situer · en solo ou en duel', pts: miniPts('geo') }
         ]),
-        { go: 'costume', title: 'Le meilleur costume', sub: myPhoto.photo ? (myPhoto.isPublic ? 'Mon look est en ligne' : 'Mon look est privé') : 'Poster mon look', pts: s.defis_score },
+        ...(!hasCostume() ? [] : [{ go: 'costume', title: 'Le meilleur costume', sub: myPhoto.photo ? (myPhoto.isPublic ? 'Mon look est en ligne' : 'Mon look est privé') : 'Poster mon look', pts: s.defis_score }]),
         { go: 'leaderboard', title: 'Le palmarès', sub: 'Le classement du comité', pts: null }
     ];
     $('une-toc').innerHTML = items.map((it, i) => {
@@ -476,7 +476,7 @@ async function loadEdition() {
     document.querySelectorAll('.edition-year').forEach(el => { el.textContent = e.year; });
     const semi = Number(e.semiFinalists) || 15;
     document.querySelectorAll('.semi-n').forEach(el => { el.textContent = semi; });
-    document.querySelectorAll('.rules-max').forEach(el => { el.textContent = semi * 5 + 280 + (e.photoProno ? e.photoProno.maxPoints : 0) + (e.pique ? e.pique.maxPoints : 0) + (e.mini ? e.mini.cap * 2 : 0); });
+    document.querySelectorAll('.rules-max').forEach(el => { el.textContent = semi * 5 + 280 + (e.photoProno ? e.photoProno.maxPoints : 0) + (e.pique ? e.pique.maxPoints : 0) + 0; });
     if (e.photoProno) {
         $('rules-photo').hidden = false;
         $('rules-photo-n').textContent = e.photoProno.picks;
@@ -484,7 +484,7 @@ async function loadEdition() {
     }
     if (e.mini) {
         $('rules-mini').hidden = false;
-        $('rules-mini-pts').textContent = `${e.mini.points} pts · ${e.mini.cap} max par jeu`;
+        $('rules-mini-pts').textContent = 'hors total';
     }
     if (e.pique) {
         document.querySelectorAll('.pique-count').forEach(el => { el.textContent = e.pique.count; });
@@ -546,18 +546,33 @@ function syncAway() {
     const e = App.edition || {};
     const semi = Number(e.semiFinalists) || 15;
     // À distance : sans les deux blind tests (30), le karaoké (15) ni les sauces
-    const max = semi * 5 + 280 + (e.photoProno ? e.photoProno.maxPoints : 0) + (e.pique ? e.pique.maxPoints : 0) + (e.mini ? e.mini.cap * 2 : 0) - (away ? 45 + (e.pique ? e.pique.maxPoints : 0) : 0);
+    const max = semi * 5 + 280 + (e.photoProno ? e.photoProno.maxPoints : 0) + (e.pique ? e.pique.maxPoints : 0) + 0 - (away ? 45 + (e.pique ? e.pique.maxPoints : 0) : 0);
     document.querySelectorAll('.rules-max').forEach(el => { el.textContent = max; });
     $('rules-max-label').textContent = e.tortilla && !away ? 'Maximum possible, hors duels de tortilla' : 'Maximum possible';
     if (away && ONSITE_SECTIONS.includes(App.current)) go('une');
 }
 
+// Communautés de l'édition (editions/2027.js) et celle du joueur
+const communityList = () => (App.edition && App.edition.communities) || [];
+const communityName = (key) => (communityList().find(c => c.key === key) || {}).name || '';
+// Le concours de costume est fermé aux communautés qui n'ont pas cette épreuve
+const hasCostume = () => {
+    if (!App.user || App.user.isAdmin) return true;
+    const c = communityList().find(x => x.key === App.user.community);
+    return !c || c.games.includes('costume');
+};
+function syncCostume() {
+    const open = hasCostume();
+    document.querySelectorAll('[data-go="costume"]').forEach(b => { b.hidden = !open; });
+    if (!open && App.current === 'costume') go('une');
+}
+
 function renderWhereLine() {
     const line = $('une-where');
-    if (App.user.isAdmin || !App.user.location) { line.hidden = true; return; }
-    $('une-where-text').textContent = App.user.location === 'home'
-        ? `Tu regardes l'élection à ${placeName()}.`
-        : `Tu regardes l'élection ailleurs qu'à ${placeName()}.`;
+    if (App.user.isAdmin || (!App.user.location && !App.user.community)) { line.hidden = true; return; }
+    $('une-where-text').textContent = App.user.community
+        ? `Ta communauté : ${communityName(App.user.community)}.`
+        : (App.user.location === 'home' ? `Tu regardes l'élection à ${placeName()}.` : `Tu regardes l'élection ailleurs qu'à ${placeName()}.`);
     line.hidden = false;
 }
 
@@ -566,22 +581,23 @@ function askWhere({ required = false } = {}) {
     return new Promise((resolve) => {
         const { el, close } = openModal(`
             ${required ? '<div class="modal-top"><p class="kicker">Avant de commencer</p></div>' : modalTop('Mon lieu')}
-            <h2 class="headline">Où regardes-tu <em>l'élection</em> ?</h2>
-            <p class="hint">Les jeux en direct, comme le blind test, se jouent sur place. Les pronostics, la Culture G et le concours de tenues sont ouverts à tout le monde.</p>
-            <div class="where-options">
-                <button type="button" class="where-btn ${App.user.location === 'home' ? 'active' : ''}" data-pick="home"><span class="serif">À ${escapeHtml(placeName())}</span><span class="small">Sur place, avec le comité</span></button>
-                <button type="button" class="where-btn ${App.user.location === 'away' ? 'active' : ''}" data-pick="away"><span class="serif">Ailleurs</span><span class="small">À distance : pronostics et tenues</span></button>
+            <h2 class="headline">À quelle <em>communauté</em> appartiens-tu ?</h2>
+            <p class="hint">Chaque communauté a son propre classement. Les jeux en direct se jouent sur place, à Jarrie.</p>
+            <div class="where-options where-options-3">
+                ${communityList().map(c => `<button type="button" class="where-btn ${App.user.community === c.key ? 'active' : ''}" data-pick="${escapeHtml(c.key)}"><span class="serif">${escapeHtml(c.name)}</span><span class="small">${escapeHtml(c.blurb || '')}</span></button>`).join('')}
             </div>`, { onClose: () => resolve() });
         el.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', async () => {
             try {
-                const data = await api('/api/me/location', { method: 'POST', body: { location: b.dataset.pick } });
+                const data = await api('/api/me/location', { method: 'POST', body: { community: b.dataset.pick } });
                 App.user.location = data.location;
+                App.user.community = data.community || null;
                 App.user.team = data.team || null;
-                try { localStorage.setItem('mf-where', data.location); } catch { /* ignoré */ }
+                try { localStorage.setItem('mf-community', data.community || ''); } catch { /* ignoré */ }
                 close();
                 renderWhereLine();
                 renderTeamCard();
                 syncAway();
+                syncCostume();
                 const loader = App.loaders[App.current];
                 if (loader) Promise.resolve(loader()).catch(() => {});
             } catch (err) { toast(err.message, 'error'); }
@@ -613,6 +629,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         App.partyCode = me.partyCode;
         $('admin-btn').hidden = !App.user.isAdmin;
         syncAway();
+        syncCostume();
         [App.candidates] = await Promise.all([api('/api/candidates'), refreshOfficial()]);
     } catch (err) {
         if (err.message !== 'Session expirée') toast(err.message, 'error');
@@ -668,7 +685,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     setInterval(checkEdition, 20000);
     document.addEventListener('visibilitychange', checkEdition);
     // Compte créé avant l'ajout de la question : on la pose une fois
-    if (!App.user.isAdmin && !App.user.location) askWhere({ required: true });
+    if (!App.user.isAdmin && !App.user.community) askWhere({ required: true });
 
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 });

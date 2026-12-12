@@ -179,19 +179,19 @@ async function loadAdminUsers() {
     box.innerHTML = Admin.users.map(u => `
         <div class="user-row" data-user="${u.id}">
             ${u.costume_photo ? `<img src="${escapeHtml(u.costume_photo)}" alt="">` : ''}
-            <span class="serif" data-name>${escapeHtml(u.pseudo)}${u.is_admin ? ' <span class="small muted">(admin)</span>' : ` <span class="small muted">· ${u.location === 'home' ? `sur place${teamInfo(u.team) ? ` · ${teamInfo(u.team).short}` : ''}` : u.location === 'away' ? 'à distance' : 'lieu non indiqué'}</span>`}</span>
+            <span class="serif" data-name>${escapeHtml(u.pseudo)}${u.is_admin ? ' <span class="small muted">(admin)</span>' : ` <span class="small muted">· ${u.community ? `communauté ${(App.edition.communities || []).find(c => c.key === u.community)?.name || u.community}` : (u.location === 'home' ? 'sur place' : u.location === 'away' ? 'à distance · communauté à choisir' : 'communauté non indiquée')}${u.location === 'home' && teamInfo(u.team) ? ` · ${teamInfo(u.team).short}` : ''}</span>`}</span>
             <span class="small">${u.total_score || 0} pts</span>
             <button type="button" class="icon-btn" data-user-act="reset">Remettre à zéro</button>
             ${u.is_admin ? '' : `
                 <button type="button" class="icon-btn" data-user-act="rename">Renommer</button>
-                <button type="button" class="icon-btn" data-user-act="where">${u.location === 'home' ? '→ À distance' : '→ Sur place'}</button>
+                ${(App.edition.communities || []).filter(c => c.key !== u.community).map(c => `<button type="button" class="icon-btn" data-user-act="community" data-community="${escapeHtml(c.key)}">→ ${escapeHtml(c.name)}</button>`).join('')}
                 ${u.location === 'home' && (App.edition.teams || []).length > 1 ? '<button type="button" class="icon-btn" data-user-act="team">Changer d\'équipe</button>' : ''}
                 ${u.costume_photo ? '<button type="button" class="icon-btn" data-user-act="photo">Photo ✕</button>' : ''}
                 <button type="button" class="icon-btn danger" data-user-act="delete">Supprimer</button>`}
         </div>`).join('') + `<p class="hint" style="margin-top: 10px;">${Admin.users.length} compte(s).</p>`;
 }
 
-async function adminUserAct(id, act) {
+async function adminUserAct(id, act, communityKey) {
     const user = Admin.users.find(u => u.id === id);
     if (!user) return;
     try {
@@ -206,6 +206,9 @@ async function adminUserAct(id, act) {
             const data = await api(`/api/admin/users/${id}/team`, { method: 'PUT', body: { team: other.key } });
             toast(data.message, 'success');
             renderAdminTeams().catch(() => {});
+        } else if (act === 'community') {
+            const data = await api(`/api/admin/users/${id}/community`, { method: 'PUT', body: { community: communityKey } });
+            toast(data.message, 'success');
         } else if (act === 'where') {
             const data = await api(`/api/admin/users/${id}/location`, { method: 'PUT', body: { location: user.location === 'home' ? 'away' : 'home' } });
             toast(data.message, 'success');
@@ -282,7 +285,7 @@ document.addEventListener('app:ready', () => {
         const reset = e.target.closest('[data-reset]');
         if (reset) return adminReset(Number(reset.dataset.reset));
         const userBtn = e.target.closest('[data-user-act]');
-        if (userBtn) return adminUserAct(Number(userBtn.closest('[data-user]').dataset.user), userBtn.dataset.userAct);
+        if (userBtn) return adminUserAct(Number(userBtn.closest('[data-user]').dataset.user), userBtn.dataset.userAct, userBtn.dataset.community);
         if (e.target.closest('#admin-recompute')) {
             Promise.all([
                 api('/api/admin/validate-culture-g', { method: 'POST' }).catch(() => null),
@@ -422,4 +425,149 @@ document.addEventListener('app:ready', () => {
             renderAdminTeams(data);
         } catch (err) { toast(err.message, 'error'); }
     });
+});
+
+/* ============================================================
+   Statistiques avancées : qui a voté quoi, voix par candidate à chaque étape, en direct
+   ============================================================ */
+
+const AdvStats = { data: null, community: 'all', open: new Set(['or']), timer: null, loading: false };
+
+function advTally(lists, officialList) {
+    // lists : [{ pseudo, picks: [noms] }] -> [{ name, votes, voters, ok }]
+    const by = new Map();
+    for (const l of lists) for (const name of l.picks) {
+        if (!name) continue;
+        const row = by.get(name) || { name, votes: 0, voters: [] };
+        row.votes += 1; row.voters.push(l.pseudo);
+        by.set(name, row);
+    }
+    return [...by.values()].map(r => ({ ...r, ok: officialList ? officialList.includes(r.name) : null }))
+        .sort((a, b) => b.votes - a.votes || a.name.localeCompare(b.name));
+}
+
+function advRows(rows, voters, { unit = 'voix' } = {}) {
+    if (!rows.length) return '<p class="empty">Aucun vote pour l\'instant.</p>';
+    const max = Math.max(...rows.map(r => r.votes));
+    return `<ol class="adv-list">${rows.map(r => `
+        <li class="adv-row ${r.ok === true ? 'ok' : r.ok === false ? 'ko' : ''}">
+            <div class="adv-head"><span class="serif">${escapeHtml(regionOf(r.name))}${r.ok === true ? ' <span class="adv-mark">✓</span>' : ''}</span><strong>${r.votes} ${unit}${voters ? ` · ${Math.round((r.votes / voters) * 100)} %` : ''}</strong></div>
+            <div class="adv-bar"><span style="width: ${Math.round((r.votes / max) * 100)}%"></span></div>
+            <div class="adv-voters">${r.voters.map(escapeHtml).join(', ')}</div>
+        </li>`).join('')}</ol>`;
+}
+
+const advSection = (key, title, count, body) => `
+    <details class="adv-section" data-adv="${key}" ${AdvStats.open.has(key) ? 'open' : ''}>
+        <summary><span class="serif">${title}</span><span class="small muted">${count}</span></summary>
+        ${body}
+    </details>`;
+
+function renderAdvStats() {
+    const box = $('admin-adv-body');
+    const d = AdvStats.data;
+    if (!box || !d) return;
+    const comms = App.edition.communities || [];
+    const cName = (k) => (comms.find(c => c.key === k) || {}).name || 'Sans communauté';
+    const players = d.players.filter(p => AdvStats.community === 'all' || p.community === AdvStats.community);
+    const names = new Set(players.map(p => p.pseudo));
+    const of = (field) => players.filter(p => (Array.isArray(p[field]) ? p[field].length : p[field]));
+    const lists = (field) => of(field).map(p => ({ pseudo: p.pseudo, picks: Array.isArray(p[field]) ? p[field] : [p[field]] }));
+    const o = d.official;
+    const top15Off = d.step >= 1 ? o.top15 : null;
+    const top5Off = d.step >= 2 ? o.top5 : null;
+    const winner = d.step >= 3 ? [o.classement_final[0]] : null;
+    const nb = (field) => `${of(field).length} joueur${of(field).length > 1 ? 's' : ''}`;
+
+    // Classement final : voix par place, et score « podium » (5 pts la 1re place … 1 pt la 5e)
+    const finals = of('classement_final');
+    const places = [0, 1, 2, 3, 4].map(i => advTally(finals.map(p => ({ pseudo: p.pseudo, picks: [p.classement_final[i]] })), d.step >= 3 ? [o.classement_final[i]] : null));
+    const placeNames = ['Miss France', '1re dauphine', '2e dauphine', '3e dauphine', '4e dauphine'];
+
+    // Bonus Top 15 : gagné si la candidate N'EST PAS dans le Top officiel ; bonus Top 5 : dans le Top 15 mais pas le Top 5
+    const bonus15 = advTally(lists('bonus_top15'), null).map(r => ({ ...r, ok: top15Off ? !top15Off.includes(r.name) : null }));
+    const bonus5 = advTally(lists('bonus_top5'), null).map(r => ({ ...r, ok: top5Off ? (o.top15.includes(r.name) && !top5Off.includes(r.name)) : null }));
+
+    // Costume : voix reçues et détail des votants
+    const votes = d.costumeVotes.filter(v => AdvStats.community === 'all' || names.has(v.voter));
+    const costume = advTally(votes.map(v => ({ pseudo: v.voter, picks: [v.voted_for] })), null);
+    const costumeVoters = new Set(votes.map(v => v.voter)).size;
+
+    const region = (n) => escapeHtml(regionOf(n));
+    const mark = (n, list) => (list ? (list.includes(n) ? ' ✓' : ' ✗') : '');
+    const line = (label, value) => (value ? `<p class="adv-line"><span class="small muted">${label}</span> ${value}</p>` : '');
+    const perPlayer = players.map(p => {
+        const any = p.top15.length || p.prono_or || p.top5.length || p.classement_final.length || p.photo_picks.length;
+        return `<details class="adv-player"><summary><span class="serif">${escapeHtml(p.pseudo)}</span><span class="small muted">${escapeHtml(cName(p.community))} · ${p.score} pts${any ? '' : ' · rien pour l\'instant'}</span></summary>
+            ${line('Prono d\'Or', p.prono_or ? region(p.prono_or) + mark(p.prono_or, winner) : '')}
+            ${line(`Top ${d.semi} (${p.top15.length})`, p.top15.map(n => region(n) + mark(n, top15Off)).join(', '))}
+            ${line(`Bonus Top ${d.semi}`, p.bonus_top15 ? region(p.bonus_top15) : '')}
+            ${line(`Top 5 (${p.top5.length})`, p.top5.map(n => region(n) + mark(n, top5Off)).join(', '))}
+            ${line('Bonus Top 5', p.bonus_top5 ? region(p.bonus_top5) : '')}
+            ${line('Classement final', p.classement_final.map((n, i) => `${i + 1}. ${region(n)}${d.step >= 3 ? (o.classement_final[i] === n ? ' ✓' : ' ✗') : ''}`).join(' · '))}
+            ${line('Coups de cœur photo', p.photo_picks.map(region).join(', '))}
+            ${line('Votes costume', d.costumeVotes.filter(v => v.voter === p.pseudo).map(v => escapeHtml(v.voted_for)).join(', '))}
+        </details>`;
+    }).join('');
+
+    box.innerHTML = `
+        <div class="lb-where" role="group" aria-label="Communauté">
+            ${[{ key: 'all', name: 'Tous' }, ...comms].map(c => `<button type="button" class="chip ${AdvStats.community === c.key ? 'active' : ''}" data-adv-community="${escapeHtml(c.key)}">${escapeHtml(c.name)}</button>`).join('')}
+        </div>
+        <div class="adv-part">
+            <span><strong>${players.length}</strong> joueurs</span>
+            <span><strong>${of('prono_or').length}</strong> prono d'or</span>
+            <span><strong>${of('top15').length}</strong> Top ${d.semi}</span>
+            <span><strong>${of('top5').length}</strong> Top 5</span>
+            <span><strong>${finals.length}</strong> final</span>
+            <span><strong>${costumeVoters}</strong> votants costume</span>
+        </div>
+        ${advSection('or', 'Prono d\'<em>Or</em> : qui sera Miss France', nb('prono_or'), advRows(advTally(lists('prono_or'), winner), of('prono_or').length))}
+        ${advSection('top15', `Top ${d.semi}`, nb('top15'), advRows(advTally(lists('top15'), top15Off), of('top15').length))}
+        ${advSection('bonus15', `Bonus Top ${d.semi} <span class="small muted">(pariée éliminée)</span>`, nb('bonus_top15'), advRows(bonus15, of('bonus_top15').length))}
+        ${advSection('top5', 'Top 5', nb('top5'), advRows(advTally(lists('top5'), top5Off), of('top5').length))}
+        ${advSection('bonus5', 'Bonus Top 5', nb('bonus_top5'), advRows(bonus5, of('bonus_top5').length))}
+        ${advSection('final', 'Classement <em>final</em>, place par place', `${finals.length} joueur${finals.length > 1 ? 's' : ''}`,
+            places.map((rows, i) => `<h4 class="adv-sub">${placeNames[i]}</h4>${advRows(rows, finals.length)}`).join(''))}
+        ${d.photo ? advSection('photo', 'Coups de cœur sur photo', nb('photo_picks'), advRows(advTally(lists('photo_picks'), top15Off), of('photo_picks').length)) : ''}
+        ${advSection('costume', 'Costume : qui a voté pour qui', `${votes.length} vote${votes.length > 1 ? 's' : ''}`, advRows(costume, 0))}
+        ${advSection('players', 'Joueur par <em>joueur</em>', `${players.length}`, perPlayer || '<p class="empty">Aucun joueur.</p>')}
+        <p class="hint" style="margin-top: 12px;">Mis à jour à ${new Date(d.at).toLocaleTimeString('fr-FR')} · rafraîchi toutes les 5 secondes. ✓ = bon pronostic une fois l'étape validée.</p>`;
+}
+
+async function loadAdvStats() {
+    if (AdvStats.loading || !App.user?.isAdmin) return;
+    AdvStats.loading = true;
+    try {
+        // On mémorise les fiches joueur ouvertes pour les rouvrir après le rafraîchissement
+        const openPlayers = new Set([...document.querySelectorAll('#admin-adv-body .adv-player[open] summary .serif')].map(el => el.textContent));
+        AdvStats.data = await api('/api/admin/advanced-stats');
+        renderAdvStats();
+        document.querySelectorAll('#admin-adv-body .adv-player').forEach(el => { if (openPlayers.has(el.querySelector('summary .serif').textContent)) el.open = true; });
+    } finally { AdvStats.loading = false; }
+}
+
+document.addEventListener('app:ready', () => {
+    const block = $('admin-adv');
+    if (!block) return;
+    block.addEventListener('click', (e) => {
+        const chip = e.target.closest('[data-adv-community]');
+        if (chip) { AdvStats.community = chip.dataset.advCommunity; renderAdvStats(); }
+    });
+    block.addEventListener('toggle', (e) => {
+        const s = e.target.closest && e.target.closest('[data-adv]');
+        if (s && e.target === s) { if (s.open) AdvStats.open.add(s.dataset.adv); else AdvStats.open.delete(s.dataset.adv); }
+    }, true);
+    $('admin-adv-toggle').addEventListener('click', () => {
+        const body = $('admin-adv-body');
+        body.hidden = !body.hidden;
+        $('admin-adv-toggle').textContent = body.hidden ? 'Afficher les statistiques' : 'Masquer les statistiques';
+        if (!body.hidden) loadAdvStats().catch(err => toast(err.message, 'error'));
+    });
+    // En direct : tant que le panneau est affiché et l'onglet admin visible
+    AdvStats.timer = setInterval(() => {
+        if (App.current !== 'admin' || document.hidden || $('admin-adv-body').hidden) return;
+        // Pas de rafraîchissement pendant qu'on fait défiler une liste au doigt : on attend le prochain tour
+        loadAdvStats().catch(() => {});
+    }, 5000);
 });

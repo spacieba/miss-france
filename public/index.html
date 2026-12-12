@@ -72,10 +72,11 @@
                 </div>
 
                 <fieldset class="where" id="where">
-                    <legend>Où regardes-tu l'élection ?</legend>
-                    <div class="where-options">
-                        <button type="button" class="where-btn" data-where="home" aria-pressed="false"><span class="serif">À <span class="place-name">Jarrie</span></span><span class="small">Sur place, avec le comité</span></button>
-                        <button type="button" class="where-btn" data-where="away" aria-pressed="false"><span class="serif">Ailleurs</span><span class="small">À distance : pronostics et tenues</span></button>
+                    <legend>À quelle communauté appartiens-tu ?</legend>
+                    <div class="where-options where-options-3">
+                        <button type="button" class="where-btn" data-where="jarrie" aria-pressed="false"><span class="serif">Jarrie</span><span class="small">Sur place, avec le comité</span></button>
+                        <button type="button" class="where-btn" data-where="pivois" aria-pressed="false"><span class="serif">Pivois</span><span class="small">À distance : pronostics, Culture G et costume</span></button>
+                        <button type="button" class="where-btn" data-where="bouillac_leroyer" aria-pressed="false"><span class="serif">Bouillac / Leroyer</span><span class="small">À distance : pronostics et Culture G</span></button>
                     </div>
                 </fieldset>
 
@@ -114,8 +115,13 @@
         let appOpen = false;
         let me = null;        // joueur identifié alors que l'appli est encore fermée : il voit la couverture
         let themeReady = false;
-        let where = null;     // 'home' (sur place) ou 'away' (ailleurs)
-        try { where = localStorage.getItem('mf-where'); } catch { /* stockage indisponible */ }
+        let where = null;     // communauté : 'jarrie', 'pivois' ou 'bouillac_leroyer'
+        try {
+            where = localStorage.getItem('mf-community');
+            // Ancienne réponse (sur place / ailleurs) : « sur place » = Jarrie, « ailleurs » est à préciser
+            if (!where && localStorage.getItem('mf-where') === 'home') where = 'jarrie';
+            if (!['jarrie', 'pivois', 'bouillac_leroyer'].includes(where)) where = null;
+        } catch { /* stockage indisponible */ }
         function renderWhere() {
             document.querySelectorAll('.where-btn').forEach(b => {
                 const on = b.dataset.where === where;
@@ -127,7 +133,7 @@
             const b = e.target.closest('.where-btn');
             if (!b) return;
             where = b.dataset.where;
-            try { localStorage.setItem('mf-where', where); } catch { /* ignoré */ }
+            try { localStorage.setItem('mf-community', where); } catch { /* ignoré */ }
             renderWhere();
             showMsg('');
         });
@@ -276,14 +282,14 @@
             const code = $('code').value;
             if (!pseudo) return showMsg('Entre ton nom ou un pseudo.');
             if (!code.trim()) return showMsg(mode === 'admin' ? 'Entre ton mot de passe.' : 'Entre le mot de passe de la soirée.');
-            if (mode !== 'admin' && !where) return showMsg("Dis-nous où tu regardes l'élection.");
+            if (mode !== 'admin' && !where) return showMsg("Dis-nous à quelle communauté tu appartiens.");
 
             $('submit-btn').disabled = true;
             try {
                 const response = await fetch('/api/login', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(mode === 'admin' ? { pseudo, code } : { pseudo, code, location: where })
+                    body: JSON.stringify(mode === 'admin' ? { pseudo, code } : { pseudo, code, community: where })
                 });
                 const data = await response.json().catch(() => ({}));
                 if (!response.ok) {

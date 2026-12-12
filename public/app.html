@@ -73,7 +73,7 @@
             <button type="button" class="team-card" id="une-team" data-go="leaderboard" hidden>
                 <span class="kicker">Ton équipe</span><span class="serif" id="une-team-name"></span><span class="small" id="une-team-motto"></span>
             </button>
-            <p class="une-where" id="une-where" hidden><span id="une-where-text"></span> <button type="button" class="btn-link" id="une-where-change">Changer</button></p>
+            <p class="une-where" id="une-where" hidden><span id="une-where-text"></span> <button type="button" class="btn-link" id="une-where-change">Changer de communauté</button></p>
 
             <div class="countdown preview-countdown" id="une-preview" hidden role="timer" aria-label="Compte à rebours avant l'ouverture des jeux">
                 <div class="countdown-cells">
@@ -334,22 +334,9 @@
                 <p class="kicker" id="lb-kicker">Le classement</p>
                 <h1 class="headline" id="lb-title">Le <em>palmarès</em></h1>
             </div>
-            <div class="lb-tabs" role="tablist" aria-label="Classements">
-                <button type="button" class="lb-tab active" data-lb="total">Général</button>
-                <button type="button" class="lb-tab" data-lb="home" id="lb-tab-home" hidden><span class="place-name">Jarrie</span></button>
-                <button type="button" class="lb-tab" data-lb="teams" id="lb-tab-teams" hidden>Équipes</button>
-                <button type="button" class="lb-tab" data-lb="culture">Culture G</button>
-                <button type="button" class="lb-tab" data-lb="blind">Blind test</button>
-                <button type="button" class="lb-tab" data-lb="karaoke">Karaoké</button>
-                <button type="button" class="lb-tab" data-lb="pique" hidden>Ça pique</button>
-                <button type="button" class="lb-tab" data-lb="tortilla" hidden>Tortilla</button>
-                <button type="button" class="lb-tab" data-lb="mini" hidden>Mini-jeux</button>
-                <button type="button" class="lb-tab" data-lb="costume">Costume</button>
-            </div>
-            <div class="lb-where" id="lb-mode" role="group" aria-label="Épreuves prises en compte">
-                <button type="button" class="chip active" data-lb-mode="all">Toutes les épreuves</button>
-                <button type="button" class="chip" data-lb-mode="pronos">Pronostics seuls</button>
-            </div>
+            <div class="lb-tabs lb-groups" id="lb-groups" role="tablist" aria-label="Communautés"></div>
+            <div class="lb-tabs lb-subtabs" id="lb-subtabs" role="tablist" aria-label="Classements"></div>
+            <div class="lb-where" id="lb-mode" hidden></div>
             <div id="lb-content"></div>
         </section>
 
@@ -381,7 +368,7 @@
                 <li data-onsite><span>Miss Karaoké (3 meilleures notes du public) · sur place</span><strong>15 · 10 · 5</strong></li>
                 <li id="rules-pique" data-onsite hidden><span>Ça pique : chaque sauce réussie, de la n° 1 à la n° <span class="pique-count">8</span> · sur place, tout le monde joue à chaque alerte</span><strong id="rules-pique-pts">2 à 12</strong></li>
                 <li id="rules-tortilla" data-onsite hidden><span>Tortilla challenge : chaque duel gagné · sur place, par tirage au sort</span><strong id="rules-tortilla-pts">7 pts</strong></li>
-                <li id="rules-mini" hidden><span>Puissance 4 et Géo express : chaque duel gagné · ouvert à tous, même à distance</span><strong id="rules-mini-pts">2 pts</strong></li>
+                <li id="rules-mini" hidden><span>Puissance 4 et Géo express : classement à part, ne compte pas dans le général · ouvert à tous</span><strong id="rules-mini-pts">hors total</strong></li>
                 <li><span>Meilleur costume (3 plus votés)</span><strong>30 · 20 · 10</strong></li>
             </ul>
             <div class="rules-total"><span class="kicker" id="rules-max-label">Maximum possible</span><span class="serif"><span class="rules-max">310</span> pts</span></div>
@@ -403,6 +390,12 @@
             <div class="admin-stats stat-row">
                 <div class="stat-cell"><span class="v" id="admin-users">–</span><span class="l">Joueurs</span></div>
                 <div class="stat-cell"><span class="v" id="admin-pronos">–</span><span class="l">Pronostics</span></div>
+            </div>
+            <div class="admin-block" id="admin-adv">
+                <h3>Les <em>statistiques</em> avancées</h3>
+                <p class="hint">Qui a voté quoi, et combien de voix pour chaque Miss à chaque étape. En direct.</p>
+                <button type="button" class="btn btn-ghost btn-block" id="admin-adv-toggle">Afficher les statistiques</button>
+                <div id="admin-adv-body" hidden style="margin-top: 14px;"></div>
             </div>
             <div class="admin-block" id="admin-step1"></div>
             <div class="admin-block" id="admin-step2"></div>
