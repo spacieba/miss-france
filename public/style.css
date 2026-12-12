@@ -1194,3 +1194,10 @@ body.is-away [data-onsite]:not([data-room]), body.is-away:not(.has-room) [data-o
 .adv-voters { font-size: 12px; color: var(--ink-2); }
 .adv-sub { margin: 14px 0 4px; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-2); }
 .adv-line { margin: 0 0 8px; font-size: 14px; }
+
+/* Admin : détail des points par joueur */
+.adv-pt { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; font-size: 14px; }
+.adv-pt.head { border-top: 1px dotted var(--line); font-weight: 600; }
+.adv-pt.sub { padding-left: 14px; font-size: 13px; color: var(--ink-2); }
+.adv-pt.total { border-top: 2px solid var(--ink); margin-top: 4px; font-weight: 700; font-size: 16px; }
+.adv-pt.off { color: var(--ink-2); font-size: 13px; }

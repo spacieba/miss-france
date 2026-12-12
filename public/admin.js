@@ -433,7 +433,7 @@ document.addEventListener('app:ready', () => {
    Statistiques avancées : qui a voté quoi, voix par candidate à chaque étape, en direct
    ============================================================ */
 
-const AdvStats = { data: null, community: 'all', open: new Set(['keys', 'or']), timer: null, loading: false };
+const AdvStats = { data: null, community: 'all', open: new Set(['points', 'keys']), timer: null, loading: false };
 
 function advTally(lists, officialList) {
     // lists : [{ pseudo, picks: [noms] }] -> [{ name, votes, voters, ok }]
@@ -464,6 +464,32 @@ const advSection = (key, title, count, body) => `
         <summary><span class="serif">${title}</span><span class="small muted">${count}</span></summary>
         ${body}
     </details>`;
+
+// Détail des points de chaque joueur : pronostics ligne par ligne, puis chaque épreuve, puis le total
+function advPoints(players, d) {
+    const rows = players.filter(p => p.points).sort((a, b) => b.points.total - a.points.total || a.pseudo.localeCompare(b.pseudo));
+    if (!rows.length) return '<p class="empty">Aucun joueur.</p>';
+    const ln = (label, detail, pts, cls = '') => `<div class="adv-pt ${cls}"><span>${label}${detail ? ` <span class="small muted">${detail}</span>` : ''}</span><strong>${pts}</strong></div>`;
+    let rank = 0;
+    const note = d.step < 3 ? `<p class="hint">Étape ${d.step}/3 validée : le classement final et le Prono d'Or (80 pts) ne sont pas encore comptés.</p>` : '';
+    return note + rows.map((p, i) => {
+        if (i === 0 || p.points.total !== rows[i - 1].points.total) rank = i + 1;
+        const tie = rows.filter(r => r.points.total === p.points.total).length > 1;
+        const x = p.points;
+        return `<details class="adv-player"><summary><span class="serif">${rank}. ${escapeHtml(p.pseudo)}${tie ? ' <span class="small muted">ex æquo</span>' : ''}</span><strong>${x.total} pts</strong></summary>
+            ${ln('Pronostics', '', x.pronos, 'head')}
+            ${x.pronoLines.map(l => ln(escapeHtml(l.label), `${l.count} × ${l.each}`, l.pts, 'sub')).join('') || ln('Aucune étape validée', '', 0, 'sub')}
+            ${ln('Culture G', `${x.culture.correct} bonnes réponses · podium 15/10/5`, x.culture.pts, 'head')}
+            ${ln('Costume', `${x.costume.votes} vote${x.costume.votes > 1 ? 's' : ''} · podium 30/20/10`, x.costume.pts, 'head')}
+            ${ln('Blind test', `${x.blind.raw} pts de jeu · podium 15/10/5`, x.blind.pts, 'head')}
+            ${ln('Karaoké', '', x.karaoke, 'head')}
+            ${ln('Ça pique', '', x.pique, 'head')}
+            ${ln('Tortilla', '', x.tortilla, 'head')}
+            ${ln('Total', '', x.total, 'total')}
+            ${ln('Mini-jeux', 'hors total', x.mini, 'off')}
+        </details>`;
+    }).join('');
+}
 
 function renderAdvStats() {
     const box = $('admin-adv-body');
@@ -594,6 +620,7 @@ function renderAdvStats() {
             <span><strong>${finals.length}</strong> final</span>
             <span><strong>${costumeVoters}</strong> votants costume</span>
         </div>
+        ${advSection('points', 'Le détail des <em>points</em>', `${players.length} joueurs`, advPoints(players, d))}
         ${advSection('keys', 'En un <em>coup d\'œil</em>', '', keys)}
         ${advSection('todo', 'Qui n\'a pas encore <em>joué</em>', `${gamers.length} joueurs`, todo)}
         ${advSection('best', 'Les meilleurs <em>pronostiqueurs</em>', d.step >= 1 ? `étape ${d.step}/3` : 'en attente', best)}

@@ -353,6 +353,32 @@ function computePronoScore(prono, official) {
   return { score, stats };
 }
 
+// Détail des points de pronostics, ligne par ligne (écran admin). Mêmes règles que computePronoScore :
+// la somme des lignes est toujours égale au score.
+function pronoBreakdown(prono, official) {
+  const step = official.current_step || 0;
+  const top15 = official.top15 || [], top5 = official.top5 || [], final = official.classement_final || [];
+  const photo = PHOTO ? (prono.photo_picks || []) : [];
+  const lines = [];
+  const add = (label, count, each, pts) => lines.push({ label, count, each, pts });
+  if (PHOTO && step >= 1) { const n = photo.filter(c => top15.includes(c)).length; add(`Coups de cœur photo dans le Top ${SEMI}`, n, PHOTO_POINTS.semi, n * PHOTO_POINTS.semi); }
+  if (PHOTO && step >= 2) { const n = photo.filter(c => top5.includes(c)).length; add('Coups de cœur photo dans le Top 5', n, PHOTO_POINTS.top5, n * PHOTO_POINTS.top5); }
+  if (PHOTO && step >= 3) { const n = final[0] && photo.includes(final[0]) ? 1 : 0; add('Coup de cœur photo élue Miss France', n, PHOTO_POINTS.miss, n * PHOTO_POINTS.miss); }
+  if (step >= 1) {
+    const n = (prono.top15 || []).filter(c => top15.includes(c)).length; add(`Top ${SEMI} : bonnes candidates`, n, SCORING.top15, n * SCORING.top15);
+    const b = prono.bonus_top15 && !top15.includes(prono.bonus_top15) ? 1 : 0; add(`Bonus Top ${SEMI} (pariée éliminée)`, b, SCORING.bonusTop15, b * SCORING.bonusTop15);
+  }
+  if (step >= 2) {
+    const n = (prono.top5 || []).filter(c => top5.includes(c)).length; add('Top 5 : bonnes candidates', n, SCORING.top5, n * SCORING.top5);
+    const b = bonusTop5Won(prono, official) ? 1 : 0; add('Bonus Top 5 (déception)', b, SCORING.bonusTop5, b * SCORING.bonusTop5);
+  }
+  if (step >= 3) {
+    const n = (prono.classement_final || []).filter((c, i) => final[i] === c).length; add('Classement final : bonnes places', n, SCORING.finalPosition, n * SCORING.finalPosition);
+    const o = prono.prono_or && prono.prono_or === final[0] ? 1 : 0; add("Prono d'Or", o, SCORING.pronoOr, o * SCORING.pronoOr);
+  }
+  return lines;
+}
+
 const recomputePronostics = () => sql.begin(async tx => {
   const [official] = await tx`select * from official_results where id = 1`;
   const counts = { usersUpdated: 0, bonusTop15: 0, bonusTop5: 0, pronoOr: 0 };
@@ -2655,6 +2681,9 @@ admin.get('/advanced-stats', wrap(async (req, res) => {
   const official = await getOfficial();
   const players = await sql`
     select u.id, u.pseudo::text as pseudo, u.community, u.is_admin, s.pronostics_score,
+           s.culture_g_score, s.culture_g_correct, s.defis_score, s.blind_points, s.karaoke_points, s.pique_points, s.tortilla_points, s.mini_points, s.total_score,
+           (select count(*) from costume_votes v where v.voted_for = u.id) as costume_votes,
+           (select coalesce(sum(b.points), 0) from blind_answers b where b.user_id = u.id) as blind_raw,
            p.photo_picks, p.top15, p.bonus_top15, p.prono_or, p.top5, p.bonus_top5, p.classement_final, p.submitted_at
     from users u left join scores s on s.user_id = u.id left join pronostics p on p.user_id = u.id
     order by u.pseudo`;
@@ -2677,7 +2706,17 @@ admin.get('/advanced-stats', wrap(async (req, res) => {
     players: players.map(p => ({
       id: p.id, pseudo: p.pseudo, community: p.community || null, isAdmin: Boolean(p.is_admin), score: Number(p.pronostics_score) || 0,
       photo_picks: p.photo_picks || [], top15: p.top15 || [], bonus_top15: p.bonus_top15 || null, prono_or: p.prono_or || null,
-      top5: p.top5 || [], bonus_top5: p.bonus_top5 || null, classement_final: p.classement_final || [], submitted_at: p.submitted_at || null
+      top5: p.top5 || [], bonus_top5: p.bonus_top5 || null, classement_final: p.classement_final || [], submitted_at: p.submitted_at || null,
+      // Détail des points : pronostics ligne par ligne, puis chaque épreuve (les mini-jeux sont hors total)
+      points: {
+        pronoLines: pronoBreakdown(p, official),
+        pronos: Number(p.pronostics_score) || 0,
+        culture: { correct: Number(p.culture_g_correct) || 0, pts: Number(p.culture_g_score) || 0 },
+        costume: { votes: Number(p.costume_votes) || 0, pts: Number(p.defis_score) || 0 },
+        blind: { raw: Number(p.blind_raw) || 0, pts: Number(p.blind_points) || 0 },
+        karaoke: Number(p.karaoke_points) || 0, pique: Number(p.pique_points) || 0, tortilla: Number(p.tortilla_points) || 0,
+        mini: Number(p.mini_points) || 0, total: Number(p.total_score) || 0
+      }
     })),
     costumeVotes: votes,
     culture: [...cultureGIndex.values()].map(({ question: q, categoryKey }) => {
